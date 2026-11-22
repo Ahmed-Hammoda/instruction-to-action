@@ -121,6 +121,12 @@ python scripts/04_view_episode.py --task-index 19
 python scripts/05_build_cache.py --limit 5     # quick test first
 python scripts/05_build_cache.py
 
+# Train the regression baseline on the cache and evaluate it offline (~11 min, writes outputs/baseline/).
+python scripts/06_train_baseline.py
+
+# Deliverable 2 notebook: acquisition, quality checks, labeling, preprocessing, split, baseline results.
+jupyter notebook notebooks/D2_dataset_preprocessing.ipynb
+
 # Unit tests for the from-scratch modules.
 pytest
 ```

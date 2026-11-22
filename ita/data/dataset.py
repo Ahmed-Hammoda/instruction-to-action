@@ -1,4 +1,4 @@
-"""Training pairs: (observation history, 16-step future action chunk).   [Owner: Data — week 1]
+"""Training pairs: (observation history, 16-step future action chunk), read from the feature cache.
 
 One sample at frame t of an episode:
 
@@ -8,27 +8,141 @@ One sample at frame t of an episode:
         "state":     (T_o, 8)     normalised robot state
         "lang":      (512,)       cached CLIP text feature of the episode instruction
     }
-    actions = (H, 7)              normalised actions t .. t+H-1   (H = action_horizon = 16)
+    actions     (H, 7)            normalised actions t .. t+H-1   (H = action_horizon = 16)
+    action_mask (H,)              1 for real future steps, 0 for padding past the episode end
 
 Rules:
   * Never cross episode boundaries. At the start of an episode repeat the first frame (pad left);
-    near the end repeat the last action (pad right) and return an `action_mask` (H,) of valid steps.
-  * Train/validation split is done by EPISODE, not by frame.
-  * During training pick one of the `n_aug_views` cached augmented image features at random.
+    near the end repeat the last action (pad right) and mark those steps 0 in `action_mask`.
+  * Train/validation split is done by EPISODE, not by frame (`split_episodes`), stratified per task.
+  * Training picks one of the `n_aug_views` cached views at random per sample and camera (the same view
+    for the whole history); validation always uses view 0, the clean image, exactly as at evaluation.
+  * States and actions are min-max normalised to [-1, 1] with the dataset statistics stored in the
+    cache's meta.json, the same numbers the simulator evaluation will use.
+
+All episodes are held in memory as flat tensors (LIBERO-Goal: ~53k frames, ~330 MB), so a whole batch
+is gathered with a few index operations (`ChunkDataset.batch`) instead of one Python call per sample.
 """
 
 from __future__ import annotations
 
+import json
+import os
+from pathlib import Path
+
+import numpy as np
+import torch
 from torch.utils.data import Dataset
+
+from ita.data.embed import load_episode
+from ita.data.normalization import MinMaxNormalizer
+
+NOOP_ACTION = np.array([0, 0, 0, 0, 0, 0, -1], dtype=np.float32)   # gripper open, no motion
+
+
+def load_normalizers(cache_dir: str | Path) -> tuple[MinMaxNormalizer, MinMaxNormalizer]:
+    """(state_normalizer, action_normalizer) from the dataset statistics in <cache_dir>/meta.json."""
+    meta = json.loads((Path(os.path.expanduser(str(cache_dir))) / "meta.json").read_text())
+    return (MinMaxNormalizer.from_lerobot_stats(meta["stats"], "observation.state"),
+            MinMaxNormalizer.from_lerobot_stats(meta["stats"], "action"))
+
+
+def split_episodes(episode_ids: list[int], task_of: dict[int, int], val_fraction: float = 0.1,
+                   seed: int = 42) -> tuple[list[int], list[int]]:
+    """Episode-level train/val split, stratified by task: each task gives round(val_fraction * n) >= 1
+    of its episodes to validation, so every task is measured and no frame of a val episode is trained on."""
+    rng = np.random.default_rng(seed)
+    by_task: dict[int, list[int]] = {}
+    for ep in sorted(episode_ids):
+        by_task.setdefault(task_of[ep], []).append(ep)
+    train, val = [], []
+    for task in sorted(by_task):
+        eps = rng.permutation(by_task[task]).tolist()
+        n_val = max(1, round(val_fraction * len(eps)))
+        val += eps[:n_val]
+        train += eps[n_val:]
+    return sorted(train), sorted(val)
 
 
 class ChunkDataset(Dataset):
     def __init__(self, cache_dir: str, episode_ids: list[int], obs_history: int = 2,
                  action_horizon: int = 16, train: bool = True):
-        raise NotImplementedError("TODO (Data): load cached features + index (episode, frame) pairs")
+        cache = Path(os.path.expanduser(str(cache_dir)))
+        self.obs_history, self.horizon, self.train = obs_history, action_horizon, train
+        self.state_norm, self.action_norm = load_normalizers(cache)
+        self.lang_table = torch.from_numpy(np.load(cache / "lang.npz")["emb"]).float()     # (40, 512)
+
+        scene, wrist, state, action, task, ep_of, start, end = [], [], [], [], [], [], [], []
+        n = 0
+        for ep in episode_ids:
+            d = load_episode(cache, ep)
+            T = len(d["action"])
+            scene.append(d["scene"]); wrist.append(d["wrist"])
+            state.append(d["state"]); action.append(d["action"])
+            task.append(np.full(T, int(d["task_index"]))); ep_of.append(np.full(T, ep))
+            start.append(np.full(T, n)); end.append(np.full(T, n + T))
+            n += T
+        self.episode_ids = list(episode_ids)
+        self.scene = torch.from_numpy(np.concatenate(scene))                  # (N, V, 384) fp16
+        self.wrist = torch.from_numpy(np.concatenate(wrist))
+        self.n_views = self.scene.shape[1]
+        self.raw_action = torch.from_numpy(np.concatenate(action))            # (N, 7) raw, for metrics
+        self.state = self.state_norm.normalize(torch.from_numpy(np.concatenate(state)))
+        self.action = self.action_norm.normalize(self.raw_action)
+        self.noop = self.action_norm.normalize(torch.from_numpy(NOOP_ACTION))
+        self.task = torch.from_numpy(np.concatenate(task))
+        self.ep_of = torch.from_numpy(np.concatenate(ep_of))
+        self.start = torch.from_numpy(np.concatenate(start))
+        self.end = torch.from_numpy(np.concatenate(end))
 
     def __len__(self) -> int:
-        raise NotImplementedError
+        return len(self.action)
 
     def __getitem__(self, idx: int) -> dict:
-        raise NotImplementedError
+        b = self.batch(torch.tensor([idx]))
+        return {k: ({kk: vv[0] for kk, vv in v.items()} if isinstance(v, dict) else v[0]) for k, v in b.items()}
+
+    def batch(self, idx: torch.Tensor, generator: torch.Generator | None = None) -> dict:
+        """Gather a batch of samples by global frame index (B,) -> dict of batched tensors."""
+        idx = torch.as_tensor(idx, dtype=torch.long)
+        B, start, end = len(idx), self.start[idx], self.end[idx]
+        # History frames t-T_o+1 .. t, clamped to the episode start (pad left by repeating frame 0).
+        back = torch.arange(self.obs_history - 1, -1, -1)
+        hist = torch.maximum(idx[:, None] - back[None], start[:, None])                # (B, T_o)
+        # Future actions t .. t+H-1, clamped to the episode end (pad right by repeating the last action).
+        fut = idx[:, None] + torch.arange(self.horizon)[None]                            # (B, H)
+        mask = (fut < end[:, None]).float()
+        fut = torch.minimum(fut, end[:, None] - 1)
+
+        if self.train:   # one random view per sample and camera, kept for the whole history
+            vs = torch.randint(self.n_views, (B, 1), generator=generator).expand(-1, self.obs_history)
+            vw = torch.randint(self.n_views, (B, 1), generator=generator).expand(-1, self.obs_history)
+        else:            # clean view, as at evaluation
+            vs = vw = torch.zeros(B, self.obs_history, dtype=torch.long)
+        prev = torch.where((idx > start)[:, None], self.action[(idx - 1).clamp_min(0)], self.noop[None])
+        return {
+            "obs": {
+                "img_scene": self.scene[hist, vs].float(),          # (B, T_o, 384)
+                "img_wrist": self.wrist[hist, vw].float(),
+                "state": self.state[hist],                          # (B, T_o, 8)
+                "lang": self.lang_table[self.task[idx]],            # (B, 512)
+            },
+            "actions": self.action[fut],                            # (B, H, 7)
+            "action_mask": mask,                                    # (B, H)
+            "prev_action": prev,                                    # (B, 7) a_{t-1}; only for a reference baseline
+            "task_index": self.task[idx],
+            "episode_index": self.ep_of[idx],
+            "frame_index": idx - start,
+        }
+
+    def iter_batches(self, batch_size: int, shuffle: bool, generator: torch.Generator | None = None,
+                     device: str | torch.device = "cpu"):
+        """Yield batches covering every frame once (an epoch), moved to `device`."""
+        order = torch.randperm(len(self), generator=generator) if shuffle else torch.arange(len(self))
+        for i in range(0, len(order), batch_size):
+            yield to_device(self.batch(order[i:i + batch_size], generator), device)
+
+
+def to_device(batch: dict, device: str | torch.device) -> dict:
+    return {k: (to_device(v, device) if isinstance(v, dict) else v.to(device, non_blocking=True))
+            for k, v in batch.items()}
