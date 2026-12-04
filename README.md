@@ -124,6 +124,19 @@ python scripts/05_build_cache.py
 # Train the regression baseline on the cache and evaluate it offline (~11 min, writes outputs/baseline/).
 python scripts/06_train_baseline.py
 
+# Train the diffusion policy (EMA weights, checkpoints in outputs/diffusion_libero_goal/).
+python scripts/07_train_policy.py --overfit 5            # sanity check first: memorise 5 demos (~4 min, prints PASS/FAIL)
+python scripts/07_train_policy.py                        # LIBERO-Goal, 10 tasks
+python scripts/07_train_policy.py --policy regression    # the baseline through the same loop
+
+# Success rate in the simulator (10 tasks x 50 start positions, 8 simulators in parallel, ~25 min).
+python scripts/08_eval_sim.py --ckpt outputs/diffusion_libero_goal/best.pt
+python scripts/08_eval_sim.py --replay                   # "if-else" baseline: replay one human demo per instruction
+
+# Live demo: type an instruction, watch the robot do it in the MuJoCo window, then type the next one.
+python scripts/run_live.py --instruction "put the bowl on the plate"
+python scripts/run_live.py --policy regression --instruction "open the middle drawer of the cabinet"
+
 # Deliverable 2 notebook: acquisition, quality checks, labeling, preprocessing, split, baseline results.
 jupyter notebook notebooks/D2_dataset_preprocessing.ipynb
 

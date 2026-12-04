@@ -96,9 +96,12 @@ class NoiseScheduler:
     @torch.no_grad()
     def sample(self, eps_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor], shape: tuple,
                num_inference_steps: int = 10, device: str | torch.device = "cpu",
-               generator: torch.Generator | None = None) -> torch.Tensor:
-        """Start from x ~ N(0, I) of `shape`, call eps_fn(x_t, t_batch) at each DDIM step, return x_0."""
-        x = torch.randn(shape, generator=generator, device=device)
+               generator: torch.Generator | None = None, noise_scale: float = 1.0) -> torch.Tensor:
+        """Start from x ~ N(0, I) of `shape`, call eps_fn(x_t, t_batch) at each DDIM step, return x_0.
+
+        noise_scale < 1 shrinks the starting noise (0 = always start from the all-zero chunk, a fully
+        deterministic sampler). Used only to diagnose how much the sampling randomness costs."""
+        x = torch.randn(shape, generator=generator, device=device) * noise_scale
         timesteps = self.ddim_timesteps(num_inference_steps)
         for i, t in enumerate(timesteps):
             t_prev = timesteps[i + 1] if i + 1 < len(timesteps) else -1

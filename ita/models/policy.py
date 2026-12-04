@@ -78,10 +78,10 @@ class DiffusionPolicy(nn.Module):
 
     @torch.no_grad()
     def predict_action_chunk(self, obs: dict, scheduler, num_inference_steps: int = 10,
-                             generator: torch.Generator | None = None) -> torch.Tensor:
+                             generator: torch.Generator | None = None, noise_scale: float = 1.0) -> torch.Tensor:
         """Start from pure noise and run DDIM -> normalised actions (B, H, 7). Encode obs ONCE, reuse memory."""
         memory = self.encode(obs)
         shape = (memory.shape[0], self.horizon, self.action_dim)
         x0 = scheduler.sample(lambda x, t: self.denoise(memory, x, t), shape, num_inference_steps,
-                              device=memory.device, generator=generator)
+                              device=memory.device, generator=generator, noise_scale=noise_scale)
         return x0.clamp(-1, 1)
