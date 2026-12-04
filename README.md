@@ -153,27 +153,62 @@ pytest
 
 ## Roadmap
 
-The project runs over four weeks. Work in each week is split across the four areas listed under [Team](#team) and proceeds in parallel.
+The work is split into phases. Each phase ends with a result that can be presented on its own, so the project
+is complete at whichever phase it stops.
 
-**Week 1 · Foundations**
-- [ ] Environment set up on every machine, simulator video recorded, image orientation checked
-- [ ] Dataset downloaded, embedding cache and data pipeline written
-- [ ] Transformer layers and noise scheduler implemented and passing unit tests
+| Phase | Goal | Instructions | Status |
+|---|---|---|---|
+| 0 · Foundations | Data, feature cache, from-scratch Transformer and diffusion, offline baseline | 0 | ✅ done |
+| 1 · First live robot | Trained policies, success rates in the simulator, live demo | 10 | ✅ done |
+| 2 · Experiments and language | Flow matching, ablations, instruction swap and paraphrases, Gradio demo | 10 | ⏳ next |
+| 3 · All 40 instructions | One model for the four LIBERO suites | 40 | ⏳ |
+| 4 · LIBERO-90 | 129 tasks with demonstrations in 20+ scenes | 111 | ⏳ (data checked) |
+| 5 · Server upgrades | Optional, each upgrade measured against the previous model | 111 | ⏳ |
+| 6 · Delivery | Results, report, slides, demo video | — | ⏳ |
 
-**Week 2 · First policy**
-- [ ] Full model overfits a small subset end to end
-- [ ] Training on LIBERO-Goal, first success rates in simulation
-- [ ] Regression baseline trained on the same data
+**Phase 0 · Foundations**
+- [x] 1 · GitHub repository
+- [x] 2 · Environment (WSL Ubuntu 22.04, conda `ita`, LeRobot + LIBERO, `scripts/00_check_env.py` passes)
+- [x] 3 · Data and simulator explored: simulator images are rotated 180°, state and action conventions match, live MuJoCo window
+- [x] 4 · Transformer from scratch (attention, positional and step embeddings, pre-LN encoder and decoder) with unit tests
+- [x] 5 · Diffusion scheduler from scratch (cosine schedule, K = 100, DDIM sampling) with unit tests
+- [x] 6 · Frozen DINOv2 / CLIP feature cache for all 1,693 episodes, 4 augmented views per frame
+- [x] 7 · Training examples, episode-level split, quality checks, offline regression baseline (val L1 0.109); Deliverable 2
+- [x] 8 · Diffusion policy (8.24 M parameters) with unit tests
 
-**Week 3 · Experiments**
-- [ ] Ablations on DDIM steps and observation history length
-- [ ] Instruction-swap and paraphrase experiments
-- [ ] Scale to all 40 tasks if time allows
+**Phase 1 · First live robot (10 instructions, LIBERO-Goal)**
+- [x] 9 · Training script with EMA and an action-head switch; overfit test on 5 demonstrations passes
+- [x] 10 · Diffusion policy trained on LIBERO-Goal (300 epochs, best EMA checkpoint)
+- [x] 11 · Simulator evaluation, 10 tasks × 50 start states: **regression 96.2 %, diffusion 84.6 %, if-else replay 80.4 %**; inference time 16 ms / 77 ms per chunk; videos saved
+- [x] 12 · Live demo: `python scripts/run_live.py --instruction "..."`, instruction swap in the same scene
 
-**Week 4 · Delivery**
-- [ ] Gradio demo
-- [ ] Final results, plots and report
-- [ ] Demo video
+**Phase 2 · Experiments and language (10 instructions)**
+- [ ] 13 · Flow-matching head on the same network, trained and evaluated
+- [ ] 14 · Ablations: DDIM steps (10 / 20 / 50 measured so far), observation history 1 vs 2 frames
+- [ ] 15 · Language tests: instruction swap, held-out paraphrases
+- [ ] 16 · Gradio demo
+
+**Phase 3 · All 40 instructions**
+- [ ] 17 · Regression, diffusion and flow matching trained on all four suites
+- [ ] 18 · Success rate per suite (Spatial, Object, Goal, Long)
+- [ ] 19 · Live demo for the 40 instructions
+
+**Phase 4 · LIBERO-90 (129 tasks, 111 instructions)**
+- [ ] 20 · LIBERO-90 data (`jesbu1/libero_90_lerobot`): simulator and data conventions already verified; download, adapter, quality checks, cache
+- [ ] 21 · Train on 129 tasks
+- [ ] 22 · Evaluate on the original 40 tasks and on LIBERO-90
+- [ ] 23 · Live demo for 111 instructions
+
+**Phase 5 · Server upgrades (optional)**
+- [ ] 24 · Fine-tuned DINOv2 with live augmentation
+- [ ] 25 · Image patch tokens
+- [ ] 26 · CLIP word tokens and training rewordings
+- [ ] 27 · Bigger model, bf16
+- [ ] 28 · SmolVLA as a pretrained reference
+
+**Phase 6 · Delivery**
+- [ ] 29 · Results table, charts, demo video
+- [ ] 30 · Report, slides, rehearsed live demo, clean install from a fresh clone
 
 ## Team
 
