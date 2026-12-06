@@ -32,6 +32,10 @@ diffusion:
   num_inference_steps: 10     # DDIM
   prediction: epsilon
 
+flow:                         # flow matching head (ita/diffusion/flow.py), same network as diffusion
+  num_inference_steps: 10     # Euler steps from noise (t = 1) to actions (t = 0)
+  time_scale: 100.0           # t in [0, 1] is fed to the step embedding as t * 100 (same range as diffusion steps)
+
 train:
   batch_size: 256
   lr: 1.0e-4

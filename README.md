@@ -42,12 +42,20 @@ All results are reported as success rate over the 50 fixed initial states per ta
 | Paraphrases | Does the policy generalise to rewordings not seen during training? |
 | All 40 tasks | How does performance scale to the full LIBERO suite? |
 
-Results will be added here as runs complete.
+Every experiment (setup, command, numbers, output files) is logged in [EXPERIMENTS.md](EXPERIMENTS.md).
+
+LIBERO-Goal, 10 tasks × 50 fixed start states = 500 episodes per policy:
 
 | Model | LIBERO-Goal SR | Paraphrase SR | Inference (ms / chunk) |
 |---|---|---|---|
-| Regression baseline | – | – | – |
-| Diffusion policy (ours) | – | – | – |
+| "If-else" replay of one human demo per instruction | 80.4 % | – | – |
+| Regression head (L1 loss) | **96.2 %** | **76.3 %** | 20 |
+| Diffusion head (DDIM, 10 steps) | 84.6 % | 65.7 % | 75 |
+| Flow-matching head (Euler, 10 steps) | 87.2 % | 65.7 % | 97 (41 with 3 steps, 87.0 %) |
+
+Paraphrase SR: 3 held-out rewordings per task × 10 start states (300 episodes). Inference: one action chunk, batch 1,
+including the 4 DINOv2 images, on an RTX 3050 laptop GPU. Instruction swap (same start, other command) keeps the
+success rate of every head (95.6 / 85.2 / 88.9 %); changing the command mid-episode fails for all (8–9 %).
 
 ## Repository layout
 
@@ -128,14 +136,23 @@ python scripts/06_train_baseline.py
 python scripts/07_train_policy.py --overfit 5            # sanity check first: memorise 5 demos (~4 min, prints PASS/FAIL)
 python scripts/07_train_policy.py                        # LIBERO-Goal, 10 tasks
 python scripts/07_train_policy.py --policy regression    # the baseline through the same loop
+python scripts/07_train_policy.py --policy flow          # flow-matching head, same network as diffusion
+python scripts/07_train_policy.py --obs-history 1        # ablation: only the current frame
 
 # Success rate in the simulator (10 tasks x 50 start positions, 8 simulators in parallel, ~25 min).
 python scripts/08_eval_sim.py --ckpt outputs/diffusion_libero_goal/best.pt
 python scripts/08_eval_sim.py --replay                   # "if-else" baseline: replay one human demo per instruction
+python scripts/08_eval_sim.py --ckpt outputs/flow_libero_goal/best.pt --ddim-steps 5 --episodes-per-task 20
+
+# Language tests: instruction swap (at the start and mid-episode), held-out rewordings, empty instruction.
+python scripts/09_language_tests.py --ckpt outputs/diffusion_libero_goal/best.pt
 
 # Live demo: type an instruction, watch the robot do it in the MuJoCo window, then type the next one.
 python scripts/run_live.py --instruction "put the bowl on the plate"
 python scripts/run_live.py --policy regression --instruction "open the middle drawer of the cabinet"
+
+# Gradio demo in the browser (http://localhost:7860): pick a task or type any sentence, get a video + SUCCESS/FAIL.
+python demo/app.py
 
 # Deliverable 2 notebook: acquisition, quality checks, labeling, preprocessing, split, baseline results.
 jupyter notebook notebooks/D2_dataset_preprocessing.ipynb
@@ -160,8 +177,8 @@ is complete at whichever phase it stops.
 |---|---|---|---|
 | 0 · Foundations | Data, feature cache, from-scratch Transformer and diffusion, offline baseline | 0 | ✅ done |
 | 1 · First live robot | Trained policies, success rates in the simulator, live demo | 10 | ✅ done |
-| 2 · Experiments and language | Flow matching, ablations, instruction swap and paraphrases, Gradio demo | 10 | ⏳ next |
-| 3 · All 40 instructions | One model for the four LIBERO suites | 40 | ⏳ |
+| 2 · Experiments and language | Flow matching, ablations, instruction swap and paraphrases, Gradio demo | 10 | ✅ done |
+| 3 · All 40 instructions | One model for the four LIBERO suites | 40 | ⏳ next |
 | 4 · LIBERO-90 | 129 tasks with demonstrations in 20+ scenes | 111 | ⏳ (data checked) |
 | 5 · Server upgrades | Optional, each upgrade measured against the previous model | 111 | ⏳ |
 | 6 · Delivery | Results, report, slides, demo video | — | ⏳ |
@@ -183,10 +200,10 @@ is complete at whichever phase it stops.
 - [x] 12 · Live demo: `python scripts/run_live.py --instruction "..."`, instruction swap in the same scene
 
 **Phase 2 · Experiments and language (10 instructions)**
-- [ ] 13 · Flow-matching head on the same network, trained and evaluated
-- [ ] 14 · Ablations: DDIM steps (10 / 20 / 50 measured so far), observation history 1 vs 2 frames
-- [ ] 15 · Language tests: instruction swap, held-out paraphrases
-- [ ] 16 · Gradio demo
+- [x] 13 · Flow-matching head on the same network, trained and evaluated: **87.2 %** (between diffusion and regression)
+- [x] 14 · Ablations: sampling steps (diffusion 78.0 / 82.5 / 85.5 % at 3 / 5 / 10 DDIM steps; **flow keeps 87–88.5 % with only 3–5 steps**), observation history 1 vs 2 frames (85.4 vs 84.6 %: no effect)
+- [x] 15 · Language tests: instruction swap keeps the success rate (95.6 / 85.2 / 88.9 %), mid-episode swap fails (8–9 %), held-out rewordings 76 / 66 / 66 % (regression / diffusion / flow), empty instruction → default behaviour
+- [x] 16 · Gradio demo: `python demo/app.py` → task or free text, action head, start position → video + SUCCESS/FAIL
 
 **Phase 3 · All 40 instructions**
 - [ ] 17 · Regression, diffusion and flow matching trained on all four suites

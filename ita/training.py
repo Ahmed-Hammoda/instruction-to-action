@@ -9,6 +9,7 @@
    loop, the checkpoints and the simulator code do not change.
 
        "diffusion"   DiffusionPolicy: noise-prediction MSE, DDIM sampling (10 steps)
+       "flow"        FlowMatchingPolicy: same network, velocity MSE on a straight noise->action path, Euler (10 steps)
        "regression"  RegressionPolicy: L1 on the chunk, one forward pass (the baseline)
 
 2. EMA (exponential moving average) of the weights. After every optimiser step:
@@ -35,11 +36,12 @@ import torch
 import torch.nn as nn
 
 from ita.data.normalization import MinMaxNormalizer
+from ita.diffusion.flow import FlowMatcher
 from ita.diffusion.scheduler import NoiseScheduler
 from ita.models.baseline import RegressionPolicy
-from ita.models.policy import DiffusionPolicy
+from ita.models.policy import DiffusionPolicy, FlowMatchingPolicy
 
-POLICY_NAMES = ("diffusion", "regression")
+POLICY_NAMES = ("diffusion", "flow", "regression")
 
 
 @dataclass
@@ -61,6 +63,14 @@ def build_policy(name: str, cfg: dict, inference_steps: int | None = None, noise
                       loss=lambda m, b: m.compute_loss(b, scheduler),
                       predict=lambda m, obs, generator=None: m.predict_action_chunk(
                           obs, scheduler, steps, generator=generator, noise_scale=noise_scale))
+    if name == "flow":
+        fc = cfg.get("flow", {})
+        flow = FlowMatcher(fc.get("time_scale", 100.0))
+        steps = inference_steps or fc.get("num_inference_steps", 10)
+        return Policy(name, FlowMatchingPolicy(cfg),
+                      loss=lambda m, b: m.compute_loss(b, flow),
+                      predict=lambda m, obs, generator=None: m.predict_action_chunk(
+                          obs, flow, steps, generator=generator))
     if name == "regression":
         return Policy(name, RegressionPolicy(cfg),
                       loss=lambda m, b: m.compute_loss(b),

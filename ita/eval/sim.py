@@ -35,6 +35,7 @@ class LiberoSim:
         self.flip, self.size = flip, image_size
         self.env, self.key, self.init_states, self.obs, self.cams = None, None, None, None, []
         self.goal_key = None
+        self.watched, self.watch_hit = {}, set()    # task id -> goal predicates; ids whose goal was ever reached
 
     # ------------------------------------------------------------------ tasks
     def _task(self, suite: str, task_id: int):
@@ -64,18 +65,33 @@ class LiberoSim:
         names = set(self.env.env.object_states_dict)
         return all(n in names for g in goal for n in g[1:])
 
-    def set_goal(self, suite: str, task_id: int) -> None:
-        """Same scene, new instruction: replace the goal predicates that LIBERO's success test checks, and use
-        the new task's own 50 start positions (possible when both tasks have the same simulator state layout,
-        as in LIBERO-Goal), so a reset gives exactly the starts used in the evaluation."""
+    def set_goal(self, suite: str, task_id: int, use_its_starts: bool = True) -> None:
+        """Same scene, new instruction: replace the goal predicates that LIBERO's success test checks.
+        use_its_starts: also use the new task's own 50 start positions (possible when both tasks have the same
+        simulator state layout, as in LIBERO-Goal), so a reset gives exactly the starts used in the evaluation.
+        The instruction-swap test (scripts/09_language_tests.py) keeps the OLD task's starts instead."""
         s, _, bddl = self._task(suite, task_id)
         p = self._parse(bddl)
         self.env.env.parsed_problem["goal_state"] = p["goal_state"]
         self.env.env.parsed_problem["language_instruction"] = p["language_instruction"]
         states = s.get_task_init_states(task_id)
-        if len(states[0]) == len(self.env.env.sim.get_state().flatten()):
+        if use_its_starts and len(states[0]) == len(self.env.env.sim.get_state().flatten()):
             self.init_states = states
         self.goal_key = (suite, task_id)
+
+    def goal_of(self, suite: str, task_id: int) -> list:
+        return self._parse(self._task(suite, task_id)[2])["goal_state"]
+
+    def watch(self, suite: str, task_ids: list[int]) -> None:
+        """Also check, after every step, whether the goals of these tasks are reached (which task did the
+        robot actually do?). The episode still ends only on the current goal (set_goal)."""
+        self.watched = {t: self.goal_of(suite, t) for t in task_ids}
+        self.watch_hit = set()
+
+    def _check_watched(self) -> None:
+        for t, goal in self.watched.items():
+            if t not in self.watch_hit and all(self.env.env._eval_predicate(g) for g in goal):
+                self.watch_hit.add(t)
 
     @property
     def mj_model(self):
@@ -103,6 +119,7 @@ class LiberoSim:
         for _ in range(SETTLE_STEPS):
             self.obs, _, _, _ = self.env.step(NOOP.tolist())
         fr = obs_to_frame(self.obs, self.flip)
+        self.watch_hit = set()
         return [fr, fr]
 
     def observe_now(self) -> list[dict]:
@@ -125,6 +142,8 @@ class LiberoSim:
             prev = self.obs
             self.obs, _, done, _ = self.env.step(np.asarray(a, dtype=np.float64).tolist())
             n += 1
+            if self.watched:
+                self._check_watched()
             if frames is None and not done and i >= k - 2:
                 self.obs = self._observe()                 # the 2 frames the policy will look at
             if frames is not None:
@@ -135,9 +154,10 @@ class LiberoSim:
             if done:
                 break
         if done and "agentview_image" not in self.obs:
-            return {"hist": None, "done": True, "steps": n, "state": obs_to_state(self.obs)}
+            return {"hist": None, "done": True, "steps": n, "state": obs_to_state(self.obs),
+                    "watch_hit": sorted(self.watch_hit)}
         return {"hist": [obs_to_frame(prev, self.flip), obs_to_frame(self.obs, self.flip)],
-                "done": bool(done), "steps": n, "state": obs_to_state(self.obs)}
+                "done": bool(done), "steps": n, "state": obs_to_state(self.obs), "watch_hit": sorted(self.watch_hit)}
 
     def close(self) -> None:
         if self.env is not None:

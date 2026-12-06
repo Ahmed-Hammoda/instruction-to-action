@@ -1,0 +1,2 @@
+# Shell scripts run inside WSL/Linux: always keep Unix line endings (bash fails on CRLF).
+*.sh text eol=lf

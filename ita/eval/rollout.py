@@ -69,77 +69,25 @@ def obs_to_frame(obs: dict, flip: bool = True) -> dict:
 # --------------------------------------------------------------------------- simulator worker process
 
 def _worker_main(conn, flip: bool) -> None:
+    """One simulator process. It runs ita/eval/sim.py's LiberoSim, the same code as the live demo."""
     ctypes.CDLL("libc.so.6").prctl(4, 0, 0, 0, 0)        # no multi-GB core dump if MuJoCo/EGL crashes
-    os.environ.setdefault("MUJOCO_GL", "egl")
-    import contextlib
-    import io
+    from ita.eval.sim import LiberoSim
 
-    with contextlib.redirect_stdout(io.StringIO()):
-        from libero.libero import benchmark, get_libero_path
-        from libero.libero.envs import OffScreenRenderEnv
-
-    def cameras(on: bool):
-        """Rendering the 2 cameras is most of a step's cost in WSL (~35 ms per image, measured). The policy
-        only looks at the last 2 frames of each chunk, so during the other steps the cameras are off."""
-        for name in cams:
-            env.env._observables[name].set_enabled(on)
-
-    def observe() -> dict:
-        """A fresh observation WITH images, rendered now (does not rely on robosuite's camera sampling
-        timer, which can skip the first frame after re-enabling). Matches an always-on run (checked)."""
-        cameras(True)
-        return env.env._get_observations(force_update=True)
-
-    env, key, init_states, obs, frames, cams = None, None, None, None, None, []
+    sim, frames = LiberoSim(flip), None
     while True:
         cmd, arg = conn.recv()
-        if cmd == "reset":                                 # arg = (suite, task_id, init_index, record)
-            suite_name, task_id, init_idx, record = arg
-            if key != (suite_name, task_id):
-                if env is not None:
-                    env.close()
-                suite = benchmark.get_benchmark_dict()[suite_name]()
-                task = suite.get_task(task_id)
-                bddl = os.path.join(get_libero_path("bddl_files"), task.problem_folder, task.bddl_file)
-                # hard_reset=False: reset() rewinds the same MuJoCo model. The default rebuilds it every
-                # episode and leaks ~50-100 MB each time (measured), which filled the RAM.
-                with contextlib.redirect_stdout(io.StringIO()):
-                    env = OffScreenRenderEnv(bddl_file_name=bddl, camera_heights=256, camera_widths=256,
-                                             hard_reset=False)
-                env.seed(0)
-                init_states, key = suite.get_task_init_states(task_id), (suite_name, task_id)
-                cams = [n for n in env.env._observables if n.endswith("_image")]
-            cameras(True)
-            env.reset()
-            obs = env.set_init_state(init_states[init_idx])
-            for _ in range(SETTLE_STEPS):
-                obs, _, _, _ = env.step(NOOP.tolist())
-            frames = [] if record else None
-            fr = obs_to_frame(obs, flip)
-            if frames is not None:
-                frames.append(np.concatenate([fr["scene"], fr["wrist"]], axis=1))
-            conn.send({"hist": [fr, fr]})                  # history padded by repeating the first frame
+        if cmd == "reset":              # arg = (suite, task_id, init_index, record, goal_task, watch_tasks)
+            suite_name, task_id, init_idx, record, goal_task, watch_tasks = arg
+            sim.load(suite_name, task_id)                  # scene + start positions of task_id
+            goal = task_id if goal_task is None else goal_task
+            if sim.goal_key != (suite_name, goal):         # success test of another task (instruction swap)
+                sim.set_goal(suite_name, goal, use_its_starts=False)
+            sim.watch(suite_name, watch_tasks or [])
+            hist = sim.reset(init_idx)
+            frames = [np.concatenate([hist[-1]["scene"], hist[-1]["wrist"]], axis=1)] if record else None
+            conn.send({"hist": hist})                      # history padded by repeating the first frame
         elif cmd == "step":                                # arg = (k, 7) raw actions
-            k = len(arg)
-            done, n, prev_obs = False, 0, obs
-            for i, a in enumerate(arg):
-                cameras(frames is not None)                # videos need every frame
-                prev_obs = obs
-                obs, _, done, _ = env.step(np.asarray(a, dtype=np.float64).tolist())
-                n += 1
-                if frames is None and not done and i >= k - 2:
-                    obs = observe()                        # the 2 frames the policy will look at
-                if frames is not None:
-                    fr = obs_to_frame(obs, flip)
-                    frames.append(np.concatenate([fr["scene"], fr["wrist"]], axis=1))
-                if done:
-                    break
-            if done and "agentview_image" not in obs:       # finished mid-chunk, no images needed any more
-                conn.send({"hist": None, "done": True, "steps": n,
-                           "state": obs_to_state(obs)})
-            else:
-                conn.send({"hist": [obs_to_frame(prev_obs, flip), obs_to_frame(obs, flip)],
-                           "done": bool(done), "steps": n})
+            conn.send(sim.step(arg, frames))
         elif cmd == "save_video":                          # arg = path or None
             if arg and frames:
                 import imageio.v2 as imageio
@@ -148,8 +96,7 @@ def _worker_main(conn, flip: bool) -> None:
             frames = None
             conn.send(True)
         elif cmd == "close":
-            if env is not None:
-                env.close()
+            sim.close()
             conn.send(True)
             os._exit(0)                                     # skip the EGL teardown (can segfault)
 
@@ -236,6 +183,7 @@ class LearnedPolicy:
         if self.device.type == "cuda":
             torch.cuda.synchronize()
         t0 = time.perf_counter()
+        hists = [h[-self.cfg["data"]["obs_history"]:] for h in hists]  # the simulator gives 2 frames; keep T_o
         B, T = len(hists), len(hists[0])
         frames = [f for h in hists for f in h]                                      # B*T, env-major
         feats = self.encode_images(np.stack([f["scene"] for f in frames] + [f["wrist"] for f in frames]))
@@ -292,9 +240,17 @@ class Episode:
     init_index: int
     instruction: str
     video: str | None = None                  # save a video of this episode (path prefix, no extension)
+    goal_task: int | None = None              # success = THIS task's goal (default: task_id). Scene and start
+                                              # positions always come from task_id (instruction-swap test)
+    switch: tuple[int, str] | None = None     # (after n steps, new instruction): change the command mid-episode
+    watch: list[int] | None = None            # also record which of these tasks' goals were reached
     success: bool = False
     steps: int = 0
     extra: dict = field(default_factory=dict)
+
+
+def current_instruction(ep: Episode) -> str:
+    return ep.switch[1] if ep.switch is not None and ep.steps >= ep.switch[0] else ep.instruction
 
 
 def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool = True,
@@ -312,7 +268,8 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
         for w in ids:
             if queue:
                 ep = queue.pop(0)
-                workers[w].send("reset", (ep.suite, ep.task_id, ep.init_index, ep.video is not None))
+                workers[w].send("reset", (ep.suite, ep.task_id, ep.init_index, ep.video is not None,
+                                          ep.goal_task, ep.watch))
                 started.append((w, ep))
         for w, ep in started:
             active[w] = {"ep": ep, "hist": workers[w].recv()["hist"]}
@@ -323,7 +280,7 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
         start(list(range(len(workers))))
         while active:
             ids = sorted(active)
-            instr = [active[w]["ep"].instruction for w in ids]
+            instr = [current_instruction(active[w]["ep"]) for w in ids]
             if isinstance(policy, ReplayPolicy):
                 actions = policy.act_slots(ids, instr)
             else:
@@ -336,6 +293,8 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
                 ep = st["ep"]
                 st["hist"] = r["hist"]
                 ep.steps += r["steps"]
+                if ep.watch is not None:
+                    ep.extra["watch_hit"] = r.get("watch_hit", [])
                 ep.extra.setdefault("states", []).append(r["state"] if r["hist"] is None
                                                          else r["hist"][-1]["state"])   # arm state after each chunk
                 limit = max_steps or MAX_STEPS.get(ep.suite, 300)

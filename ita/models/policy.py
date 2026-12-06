@@ -85,3 +85,31 @@ class DiffusionPolicy(nn.Module):
         x0 = scheduler.sample(lambda x, t: self.denoise(memory, x, t), shape, num_inference_steps,
                               device=memory.device, generator=generator, noise_scale=noise_scale)
         return x0.clamp(-1, 1)
+
+
+class FlowMatchingPolicy(DiffusionPolicy):
+    """The same network as DiffusionPolicy, trained with flow matching (ita/diffusion/flow.py).
+
+    `denoise(memory, x_t, t)` now predicts the VELOCITY v = noise - x0 instead of the noise. Only the loss and the
+    sampler change, so diffusion vs flow matching is a clean comparison of the two objectives.
+    """
+
+    def compute_loss(self, batch: dict, flow) -> torch.Tensor:
+        """Masked velocity MSE (the flow-matching objective)."""
+        x0 = batch["actions"]                                                  # (B, H, 7) in [-1, 1]
+        noise = torch.randn_like(x0)
+        t = flow.sample_time(x0.shape[0], x0.device)                           # (B,) in [0, 1]
+        x_t = flow.interpolate(x0, noise, t)
+        err = (self(batch["obs"], x_t, flow.model_time(t)) - flow.target(x0, noise)).pow(2).mean(-1)   # (B, H)
+        m = batch["action_mask"]
+        return (err * m).sum() / m.sum()
+
+    @torch.no_grad()
+    def predict_action_chunk(self, obs: dict, flow, num_inference_steps: int = 10,
+                             generator: torch.Generator | None = None, noise_scale: float = 1.0) -> torch.Tensor:
+        """Start from pure noise and integrate the velocity to t = 0 -> normalised actions (B, H, 7)."""
+        memory = self.encode(obs)
+        shape = (memory.shape[0], self.horizon, self.action_dim)
+        x0 = flow.sample(lambda x, t: self.denoise(memory, x, flow.model_time(t)), shape, num_inference_steps,
+                         device=memory.device, generator=generator)
+        return x0.clamp(-1, 1)

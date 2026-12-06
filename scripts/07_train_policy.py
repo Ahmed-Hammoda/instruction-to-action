@@ -4,6 +4,7 @@
     python scripts/07_train_policy.py                      # Step 10: diffusion policy on LIBERO-Goal
     python scripts/07_train_policy.py --policy regression  # the baseline, through the same loop
     python scripts/07_train_policy.py --epochs 2 --limit 40   # quick smoke test
+    python scripts/07_train_policy.py --obs-history 1      # Step 14: only the current frame (no history)
 
 The action head is chosen with --policy (see ita/training.py: the "action-head switch").
 
@@ -106,11 +107,16 @@ def main():
                                                                "(ep050.pt, ...), to test them in the simulator")
     p.add_argument("--overfit", type=int, default=0, metavar="N", help="memorise N demos (sanity check)")
     p.add_argument("--limit", type=int, default=None, help="use only the first N episodes (testing)")
+    p.add_argument("--obs-history", type=int, default=None, help="past frames given to the model "
+                   "(default: data.obs_history = 2). Step 14 ablation: --obs-history 1")
     p.add_argument("--out", default=None)
     args = p.parse_args()
 
     cfg = load_config()
     tc, d = cfg["train"], cfg["data"]
+    if args.obs_history:
+        d["obs_history"] = args.obs_history                  # stored in the checkpoint's cfg -> used by the evaluator
+    tag = "" if d["obs_history"] == 2 else f"_hist{d['obs_history']}"
     set_seed(cfg["seed"])
     device = get_device()
     torch.backends.cuda.matmul.allow_tf32 = True             # faster matmuls on RTX 30xx, accuracy is fine
@@ -138,7 +144,7 @@ def main():
         wd = tc["weight_decay"] if args.weight_decay is None else args.weight_decay
         lr = args.lr or tc["lr"]
         patience = args.patience
-        default_out = PROJECT_ROOT / "outputs" / f"{args.policy}_{args.suite}"
+        default_out = PROJECT_ROOT / "outputs" / f"{args.policy}{tag}_{args.suite}"
     out = Path(args.out or default_out); out.mkdir(parents=True, exist_ok=True)
     (out / "split.json").write_text(json.dumps({"suite": args.suite, "train": train_ids, "val": val_ids}))
 
