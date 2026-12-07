@@ -60,14 +60,16 @@ success rate of every head (95.6 / 85.2 / 88.9 %); changing the command mid-epis
 All 40 instructions (Phase 3): **one** model per head for the four LIBERO suites, 10 tasks × 20 start states =
 200 episodes per suite:
 
-| Model | Spatial | Object | Goal | Long | **Mean** |
-|---|---|---|---|---|---|
-| Regression head | **78.5 %** | **91.0 %** | **88.0 %** | **56.5 %** | **78.5 %** |
-| Flow-matching head (10 steps) | 68.5 % | 72.0 % | 73.5 % | 46.5 % | 65.1 % |
-| Diffusion head (10 steps) | 51.5 % | 43.5 % | 67.0 % | 34.0 % | 49.0 % |
+| Model | Training | Spatial | Object | Goal | Long | **Mean** |
+|---|---|---|---|---|---|---|
+| Regression head | trained to convergence (best epoch 26) | **91.5 %** | **97.0 %** | **91.5 %** | 59.5 % | **84.9 %** |
+| Flow-matching head (10 steps) | trained to convergence (150 epochs) | 73.5 % | 88.5 % | 85.0 % | **63.0 %** | 77.5 % |
+| Regression head | equal budget (20 epochs) | 78.5 % | 91.0 % | 88.0 % | 56.5 % | 78.5 % |
+| Flow-matching head (10 steps) | equal budget (40 epochs) | 68.5 % | 72.0 % | 73.5 % | 46.5 % | 65.1 % |
+| Diffusion head (10 steps) | equal budget (40 epochs) | 51.5 % | 43.5 % | 67.0 % | 34.0 % | 49.0 % |
 
-Same training budget for the three heads (regression 20 epochs, diffusion and flow 40); a longer flow run (150
-epochs) is in progress as a fairness check, see [EXPERIMENTS.md](EXPERIMENTS.md) §8.
+With equal compute and after training to convergence, regression is best; flow is ahead only on the long two-step
+suite. Details and the fairness re-runs: [EXPERIMENTS.md](EXPERIMENTS.md) §8 (P3-L, P3-R, P3-F).
 
 ## Repository layout
 
@@ -161,13 +163,15 @@ python scripts/09_language_tests.py --ckpt outputs/diffusion_libero_goal/best.pt
 
 # Phase 3: train the three heads on all 40 instructions, then test each on the 4 suites (~5 h on the laptop).
 bash scripts/run_phase3.sh
+bash scripts/run_phase3_flow_long.sh                     # fairness: flow 150 epochs (~3 h + 1 h eval)
+bash scripts/run_phase3_regression_long.sh               # fairness: regression to convergence (~1 h + 1 h eval)
 python scripts/12_phase3_report.py                       # tables per suite / per task
-python scripts/08_eval_sim.py --ckpt outputs/regression_all/best.pt --suite libero_spatial --episodes-per-task 20
+python scripts/08_eval_sim.py --ckpt outputs/regression_long_all/best.pt --suite libero_spatial --episodes-per-task 20
 
 # Live demo: type an instruction, watch the robot do it in the MuJoCo window, then type the next one.
 python scripts/run_live.py --instruction "put the bowl on the plate"
 python scripts/run_live.py --policy regression --instruction "open the middle drawer of the cabinet"
-python scripts/run_live.py --ckpt outputs/regression_all/best.pt --suite libero_object --instruction "pick up the milk and place it in the basket"
+python scripts/run_live.py --ckpt outputs/regression_long_all/best.pt --suite libero_object --instruction "pick up the milk and place it in the basket"
 
 # Gradio demo in the browser (http://localhost:7860): pick one of the 40 tasks or type any sentence, choose the
 # action head and the model (all 40 tasks or Goal only), get a video + SUCCESS/FAIL.
@@ -197,7 +201,7 @@ is complete at whichever phase it stops.
 | 0 · Foundations | Data, feature cache, from-scratch Transformer and diffusion, offline baseline | 0 | ✅ done |
 | 1 · First live robot | Trained policies, success rates in the simulator, live demo | 10 | ✅ done |
 | 2 · Experiments and language | Flow matching, ablations, instruction swap and paraphrases, Gradio demo | 10 | ✅ done |
-| 3 · All 40 instructions | One model for the four LIBERO suites | 40 | ✅ done (long flow run in progress) |
+| 3 · All 40 instructions | One model for the four LIBERO suites | 40 | ✅ done (incl. fairness re-runs) |
 | 4 · LIBERO-90 | 129 tasks with demonstrations in 20+ scenes | 111 | ⏳ (data checked) |
 | 5 · Server upgrades | Optional, each upgrade measured against the previous model | 111 | ⏳ |
 | 6 · Delivery | Results, report, slides, demo video | — | ⏳ |
@@ -226,7 +230,7 @@ is complete at whichever phase it stops.
 
 **Phase 3 · All 40 instructions**
 - [x] 17 · Regression, diffusion and flow matching trained on all four suites (`bash scripts/run_phase3.sh`)
-- [x] 18 · Success rate per suite: regression 78.5 %, flow 65.1 %, diffusion 49.0 % (mean of the 4 suites)
+- [x] 18 · Success rate per suite: regression 78.5 %, flow 65.1 %, diffusion 49.0 % (mean of the 4 suites); trained to convergence: regression 84.9 %, flow 77.5 %
 - [x] 19 · Live demo for the 40 instructions (`demo/app.py`, `scripts/run_live.py --ckpt outputs/<head>_all/best.pt`)
 
 **Phase 4 · LIBERO-90 (129 tasks, 111 instructions)**

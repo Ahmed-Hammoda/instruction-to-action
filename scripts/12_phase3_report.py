@@ -10,7 +10,7 @@ import numpy as np
 
 from ita.utils import PROJECT_ROOT
 
-HEADS = ["regression", "diffusion", "flow"]
+HEADS = ["regression", "diffusion", "flow", "regression_long", "flow_long"]   # *_long: fairness re-runs (P3-L/P3-R)
 SUITES = ["libero_spatial", "libero_object", "libero_goal", "libero_10"]
 EVAL = PROJECT_ROOT / "outputs" / "eval"
 
@@ -33,7 +33,7 @@ def main():
     for h in HEADS:
         t = train[h]
         if t:
-            m = t["models"][f"{h} policy (ours, EMA)"]
+            m = t["models"][f"{t['policy']} policy (ours, EMA)"]
             print(f"| {h} | {m['l1_norm']:.4f} | {m['grip_acc']:.3f} | {t['best_epoch']} | {t['epochs_run']} | "
                   f"{t['train_minutes']:.0f} |")
 
@@ -67,7 +67,7 @@ def main():
     print("| Head | Goal-only model | 40-task model | difference |")
     print("|---|---|---|---|")
     for h in HEADS:
-        multi, single = res[h]["libero_goal"], load(EVAL / f"{h}_libero_goal" / "results.json")
+        multi, single = res[h]["libero_goal"], load(EVAL / f"{h.replace('_long', '')}_libero_goal" / "results.json")
         if not (multi and single):
             continue
         n = max(e["init"] for e in multi["episodes"]) + 1

@@ -4,7 +4,7 @@ Every experiment we ran, with its setup, exact command, result, and output files
 be written from this file alone. Negative and inconclusive results are included. Numbers are copied from the
 `results.json` files listed in each entry.
 
-> Last updated: 7 Dec 2026 (Phase 3: Steps 17–19; long flow run in progress)
+> Last updated: 7 Dec 2026 (Phase 3: Steps 17–19, plus fairness re-runs P3-L / P3-R / P3-F)
 
 ---
 
@@ -23,6 +23,9 @@ be written from this file alone. Negative and inconclusive results are included.
 | 9 | **All 40 instructions (one model, 4 suites): regression 78.5 % > flow 65.1 % > diffusion 49.0 %**; regression best on every suite | §8 |
 | 10 | One model for 40 tasks loses 9–18.5 points on LIBERO-Goal vs a Goal-only model (least for regression) | §8 |
 | 11 | Long-horizon (LIBERO-10) is the hardest suite for every head (34–57 %) | §8 |
+| 12 | **Trained to convergence: regression 84.9 % > flow 77.5 %** (regression 26 epochs, flow 150); the first ranking holds, both heads had been under-trained | §8 P3-F |
+| 13 | Flow beats regression only on the long two-step suite (63.0 vs 59.5 %, within noise) | §8 P3-F |
+| 14 | Validation L1 barely predicts success: −0.0007 val L1 came with +6.4 points of success | §8 P3-F |
 
 ---
 
@@ -503,10 +506,85 @@ suite).
    regression learns the single answer directly, faster and with less data per task. Where several answers do
    exist (empty instruction, §5) the generative heads behave better (they still finish some task).
 
-**P3-L. Flow trained longer (fairness check) — running**
+**P3-L. Flow trained longer (fairness check, part 1)**
 `bash scripts/run_phase3_flow_long.sh`: flow, all 40 tasks, **150 epochs** (≈ 144k steps, 2.6× the LIBERO-Goal
 run), alone on the GPU, checkpoints at epochs 50 / 100 / 150 (`outputs/flow_long_all/`), then the same 800
-episodes. Started 7 Dec 00:46. *(results to be added)*
+episodes. Started 7 Dec 00:46; training 183 min, best epoch = 150 (the last).
+
+Validation L1 (sampled, EMA): 0.1221 (ep 20) → 0.1166 (40) → 0.1157 (50) → 0.1135 (100) → 0.1128 (150). It is
+flat after ~110 epochs (≤ 0.0003 change), i.e. converged. Regression (20 epochs) reached 0.1015 and was also
+flat from epoch 16 (0.1016 → 0.1015).
+
+| Suite | Regression (20 ep) | Flow (40 ep) | **Flow (150 ep)** | change 40 → 150 ep |
+|---|---|---|---|---|
+| Spatial | 78.5 % | 68.5 % | **73.5 %** | +5.0 |
+| Object | 91.0 % | 72.0 % | **88.5 %** | +16.5 |
+| Goal | 88.0 % | 73.5 % | **85.0 %** | +11.5 |
+| Long / LIBERO-10 | 56.5 % | 46.5 % | **63.0 %** | +16.5 |
+| **Mean of the 4 suites** | **78.5 %** | 65.1 % | **77.5 %** | +12.4 |
+
+The first LIBERO-10 evaluation was killed by the Linux out-of-memory killer (8 simulators × long 520-step episodes
+> 15 GB); re-run with 6 simulators (18.4 min).
+
+Per task on Long (successes / 20) — regression · flow 40 ep · flow 150 ep:
+
+| Task | Instruction | Reg. | Flow 40 | Flow 150 |
+|---|---|---|---|---|
+| 0 | put both the alphabet soup and the tomato sauce in the basket | 11 | 11 | 12 |
+| 1 | put both the cream cheese box and the butter in the basket | **18** | 9 | 12 |
+| 2 | turn on the stove and put the moka pot on it | **20** | 8 | 17 |
+| 3 | put the black bowl in the bottom drawer of the cabinet and close it | 8 | 13 | **16** |
+| 4 | put the white mug on the left plate and put the yellow and white mug on the right plate | 4 | 4 | **12** |
+| 5 | pick up the book and place it in the back compartment of the caddy | **20** | 17 | 15 |
+| 6 | put the white mug on the plate and put the chocolate pudding to the right of the plate | 7 | 7 | **10** |
+| 7 | put both the alphabet soup and the cream cheese box in the basket | 13 | 7 | **16** |
+| 8 | put both moka pots on the stove | 4 | 5 | **8** |
+| 9 | put the yellow and white mug in the microwave and close it | 8 | **12** | 8 |
+
+**Interim reading (before P3-R):** with 150 epochs flow's mean rose 65.1 → 77.5 %, level with the 20-epoch
+regression (78.5 %), behind it by 2.5–5 points on the short suites and ahead by 6.5 points on Long. P3-R shows that
+this "tie" was because regression was under-trained too.
+
+**P3-R. Regression trained longer (fairness check, part 2).** `bash scripts/run_phase3_regression_long.sh`:
+regression, all 40 tasks, up to 60 epochs (eval every 2, patience 15), alone on the GPU, then the same 800 episodes
+with 6 simulators. Early-stopped at epoch 42, **best epoch 26**, 50 min. Validation L1 0.1194 (ep 2) → 0.1008 (ep
+16–28) → 0.1016 (ep 42, slight overfitting).
+
+**P3-F. Final comparison, both heads trained to convergence** (`python scripts/12_phase3_report.py`)
+
+| Suite | Regression 20 ep | **Regression, converged** (best ep 26) | Flow 40 ep | **Flow, converged** (150 ep) | Diffusion 40 ep |
+|---|---|---|---|---|---|
+| Spatial | 78.5 % | **91.5 %** | 68.5 % | 73.5 % | 51.5 % |
+| Object | 91.0 % | **97.0 %** | 72.0 % | 88.5 % | 43.5 % |
+| Goal | 88.0 % | **91.5 %** | 73.5 % | 85.0 % | 67.0 % |
+| Long / LIBERO-10 | 56.5 % | 59.5 % | 46.5 % | **63.0 %** | 34.0 % |
+| **Mean of the 4 suites** | 78.5 % | **84.9 %** | 65.1 % | 77.5 % | 49.0 % |
+| val L1 (sampled) | 0.1015 | **0.1008** | 0.1193 | 0.1128 | – |
+| training (epochs to best / minutes) | 18 / 93* | 26 / 50 | 40 / 164* | 150 / 183 | 40 / –* |
+| one action chunk (batch 1, during eval) | ~35 ms* | **17–25 ms** | ~75–100 ms* | ~65 ms | ~75–100 ms* |
+
+\* GPU shared by the three parallel Phase 3 runs, so these times are not comparable with the solo runs.
+
+Long, per task (successes / 20), regression converged vs flow converged: 8 vs 12, 18 vs 12, 19 vs 17, 16 vs 16,
+**7 vs 12** (two mugs), 19 vs 15, 4 vs 10, 15 vs 16, 3 vs 8 (two moka pots), 10 vs 8 → flow wins 6, regression 3,
+1 tie. LIBERO-Goal, 40-task model vs Goal-only model (same starts): regression 91.5 vs 97.0 % (−5.5 points), flow
+85.0 vs 85.5 % (−0.5).
+
+**Findings (final for Phase 3):**
+1. **Regression is the best head when every head is trained to convergence: 84.9 % vs 77.5 % (flow)**, better on 3
+   of 4 suites by 3.5–18 points, and still the cheapest (best at epoch 26 vs 150; ~3× faster per chunk).
+2. **Both Phase 3 heads were under-trained in the first run**, not only the generative ones: regression +6.4 points
+   (20 → 42 epochs), flow +12.4 points (40 → 150). The original "equal compute" ranking (regression > flow >
+   diffusion) holds after convergence; only the gaps change.
+3. **Flow is better on the long two-step tasks** (63.0 vs 59.5 %, wins 6 of 10 tasks, e.g. the two-mug and
+   two-moka-pot tasks). The difference is within noise (SE ≈ 3.5 points per suite, ≈ 5 points for a difference),
+   but it is the only suite where the generative head comes out ahead, and it matches the expectation that long
+   tasks offer more than one way to proceed (order of sub-goals, recovery after a slip).
+4. **Validation L1 is a poor predictor of success rate:** regression's val L1 changed by only 0.0007 (0.1015 →
+   0.1008) while its success rose 6.4 points (Spatial +13). Choosing checkpoints by simulator success, not by
+   loss, would be better but costs ~50 min per checkpoint for 800 episodes.
+5. **Diffusion was not re-trained** (only 40 epochs). On LIBERO-Goal, fully trained, it was below flow (80.4 vs
+   84.6 %, §3), so it is not expected to change the conclusion; this is stated as a limitation.
 
 **Step 19 (demo for 40 instructions):** `demo/app.py` now lists all 40 tasks (`[suite id] instruction`), "auto"
 matches over all 40, and a "Trained on" switch chooses the Phase 3 models (`outputs/<head>_all`) or the Goal-only
