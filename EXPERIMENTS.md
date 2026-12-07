@@ -4,11 +4,11 @@ Every experiment we ran, with its setup, exact command, result, and output files
 be written from this file alone. Negative and inconclusive results are included. Numbers are copied from the
 `results.json` files listed in each entry.
 
-> Last updated: 6 Dec 2026 (Phase 2 complete: Steps 13–16)
+> Last updated: 7 Dec 2026 (Phase 3: Steps 17–19; long flow run in progress)
 
 ---
 
-## Summary of findings (Phases 1–2, LIBERO-Goal, 10 instructions)
+## Summary of findings (Phases 1–2: LIBERO-Goal, 10 instructions; Phase 3: all 40 instructions)
 
 | # | Finding | Evidence |
 |---|---|---|
@@ -20,6 +20,9 @@ be written from this file alone. Negative and inconclusive results are included.
 | 6 | The policy follows the instruction, not the scene: swapping the command keeps the success rate, the old task is never done instead; with an empty instruction the right task is almost never done | §5 |
 | 7 | No mid-episode re-planning (8–9 % for every head): the demonstrations never contain a change of plan | §5 |
 | 8 | Held-out rewordings: 66–76 % vs 83–99 % with the original sentence; rewordings that CLIP maps closer to another task fail completely | §5 |
+| 9 | **All 40 instructions (one model, 4 suites): regression 78.5 % > flow 65.1 % > diffusion 49.0 %**; regression best on every suite | §8 |
+| 10 | One model for 40 tasks loses 9–18.5 points on LIBERO-Goal vs a Goal-only model (least for regression) | §8 |
+| 11 | Long-horizon (LIBERO-10) is the hardest suite for every head (34–57 %) | §8 |
 
 ---
 
@@ -360,3 +363,155 @@ Conclusions:
 | Physics of one control step | ~1.5 ms | |
 | LIBERO `hard_reset=True` | leaks 50–100 MB RAM per episode | use `hard_reset=False` |
 | RAM per simulator process | 1.45–1.9 GB | 8 parallel workers on a 16 GB laptop |
+
+---
+
+## 8. Phase 3 — All 40 instructions (Steps 17–19)
+
+**Question:** which action head is best when one model must do all 40 LIBERO tasks (4 suites, 4 different kinds
+of difficulty), and does training on more tasks help or hurt the 10 LIBERO-Goal tasks?
+
+**Setup (differences from §0)**
+
+| Item | Value |
+|---|---|
+| Data | all 4 suites of `lerobot/libero`: Spatial (432 demos), Object (454), Goal (428), Long / LIBERO-10 (379) = **1693 demos, 273,465 frames** (5.3× LIBERO-Goal) → 1525 train / 168 val demos (split by demo, per task, seed 42); 246,332 training samples |
+| Model | unchanged (same network, same frozen encoders; all 40 instructions were already in the feature cache) |
+| Training | the three heads trained **in parallel** on the one GPU. Diffusion and flow: **40 epochs** (≈ 38.5k steps, validation every 4 epochs, patience 20); regression: **20 epochs** (≈ 19k steps, validation every 2, patience 10). Fewer epochs than §0 because one epoch is 5.3× longer: diffusion/flow get ~70 % of the Goal runs' gradient steps (54.9k), regression ~3× the steps where its Goal run peaked (6.4k) |
+| Simulator test | every suite, 10 tasks × **20 starts** (the first 20 of LIBERO's 50) = 200 episodes per suite, **800 per head**; step limits per suite as in LIBERO/OpenVLA: Spatial 220, Object 280, Goal 300, Long 520. Statistical noise: about ±2.5 points per suite, ±1.3 on the 4-suite mean |
+| Sampler | diffusion: DDIM 10 steps; flow: Euler 10 steps (the config defaults, same as §2) |
+
+**Commands**
+```
+bash scripts/run_phase3.sh                # trains the 3 heads, then evaluates each on the 4 suites (resumable)
+python scripts/12_phase3_report.py        # the tables below
+```
+Outputs: `outputs/{regression,diffusion,flow}_all/`, `outputs/eval/<head>_all_<suite>/results.json`, logs
+`outputs/phase3_train_<head>.log`, `outputs/phase3_eval_<head>_<suite>.log`.
+
+**Note:** the first launch planned 40 / 80 epochs; after 2 epochs (9.3 min for regression with three runs sharing the
+GPU, i.e. ≈ 5 h of training in total) it was stopped and restarted with the epoch counts above, so that training and
+evaluation finish in one night. Results of that partial start were discarded (2 epochs only).
+
+### Results
+
+Finished 7 Dec 2026, 00:46. Tables from `scripts/12_phase3_report.py`.
+
+**P3-T. Training** (three runs in parallel on one GPU, so the minutes are shared-GPU minutes)
+
+| Head | val L1 (sampled) | grip acc | best epoch | epochs run | minutes |
+|---|---|---|---|---|---|
+| regression | **0.1015** | **0.939** | 18 | 20 | 93 |
+| diffusion | 0.1260 | 0.924 | **40** (= last) | 40 | 164 |
+| flow | 0.1193 | 0.933 | **40** (= last) | 40 | 164 |
+
+Mean action (no training): val L1 0.3225; hold previous action: 0.1717 (on the 40-task validation set).
+Val L1 at epochs 24 / 32 / 40: flow 0.1213 / 0.1195 / 0.1193, diffusion 0.1315 / 0.1273 / 0.1260 → both still
+improving (slowly) when training stopped.
+
+**P3-S. Simulator success rate** (10 tasks × 20 starts = 200 episodes per suite, 800 per head)
+
+| Suite | Regression | Flow | Diffusion |
+|---|---|---|---|
+| Spatial (which bowl: position words) | **78.5 %** | 68.5 % | 51.5 % |
+| Object (which object into the basket) | **91.0 %** | 72.0 % | 43.5 % |
+| Goal (what to do, one kitchen) | **88.0 %** | 73.5 % | 67.0 % |
+| Long / LIBERO-10 (two tasks in a row) | **56.5 %** | 46.5 % | 34.0 % |
+| **Mean of the 4 suites** | **78.5 %** | **65.1 %** | **49.0 %** |
+
+Inference time per chunk (batch 1, measured during the evaluations, GPU shared with the other runs): regression
+~35 ms, flow / diffusion (10 steps) ~75–100 ms; see §4c for the clean measurements.
+
+**Per task** (successes / 20)
+
+| Suite | Task | Instruction | Regression | Flow | Diffusion |
+|---|---|---|---|---|---|
+| spatial | 0 | pick up the black bowl between the plate and the ramekin and place it on the plate | 15 | **17** | 10 |
+| spatial | 1 | pick up the black bowl next to the ramekin and place it on the plate | 12 | **14** | 11 |
+| spatial | 2 | pick up the black bowl from table center and place it on the plate | **19** | 17 | 10 |
+| spatial | 3 | pick up the black bowl on the cookie box and place it on the plate | **19** | 16 | 13 |
+| spatial | 4 | pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate | **16** | 12 | 8 |
+| spatial | 5 | pick up the black bowl on the ramekin and place it on the plate | 8 | 10 | **13** |
+| spatial | 6 | pick up the black bowl next to the cookie box and place it on the plate | **16** | 9 | 14 |
+| spatial | 7 | pick up the black bowl on the stove and place it on the plate | **20** | 14 | 10 |
+| spatial | 8 | pick up the black bowl next to the plate and place it on the plate | 13 | **14** | 6 |
+| spatial | 9 | pick up the black bowl on the wooden cabinet and place it on the plate | **19** | 14 | 8 |
+| object | 0 | pick up the alphabet soup and place it in the basket | **14** | **14** | 9 |
+| object | 1 | pick up the cream cheese and place it in the basket | **19** | 11 | 11 |
+| object | 2 | pick up the salad dressing and place it in the basket | **20** | 18 | 6 |
+| object | 3 | pick up the bbq sauce and place it in the basket | **18** | 16 | 14 |
+| object | 4 | pick up the ketchup and place it in the basket | 17 | **18** | 13 |
+| object | 5 | pick up the tomato sauce and place it in the basket | **20** | 9 | 0 |
+| object | 6 | pick up the butter and place it in the basket | **19** | 10 | 4 |
+| object | 7 | pick up the milk and place it in the basket | **19** | **19** | 11 |
+| object | 8 | pick up the chocolate pudding and place it in the basket | **16** | 10 | 11 |
+| object | 9 | pick up the orange juice and place it in the basket | **20** | 19 | 8 |
+| goal | 0 | open the middle drawer of the cabinet | **20** | 17 | 18 |
+| goal | 1 | put the bowl on the stove | **17** | 15 | **17** |
+| goal | 2 | put the wine bottle on top of the cabinet | **18** | 16 | 15 |
+| goal | 3 | open the top drawer and put the bowl inside | **20** | 10 | 13 |
+| goal | 4 | put the bowl on top of the cabinet | 16 | **18** | 16 |
+| goal | 5 | push the plate to the front of the stove | **17** | 10 | 9 |
+| goal | 6 | put the cream cheese in the bowl | **11** | 8 | 6 |
+| goal | 7 | turn on the stove | **20** | **20** | **20** |
+| goal | 8 | put the bowl on the plate | **20** | 17 | 13 |
+| goal | 9 | put the wine bottle on the rack | **17** | 16 | 7 |
+| long | 0 | put both the alphabet soup and the tomato sauce in the basket | **11** | **11** | 7 |
+| long | 1 | put both the cream cheese box and the butter in the basket | **18** | 9 | 6 |
+| long | 2 | turn on the stove and put the moka pot on it | **20** | 8 | 14 |
+| long | 3 | put the black bowl in the bottom drawer of the cabinet and close it | 8 | **13** | **13** |
+| long | 4 | put the white mug on the left plate and put the yellow and white mug on the right plate | **4** | **4** | 0 |
+| long | 5 | pick up the book and place it in the back compartment of the caddy | **20** | 17 | 15 |
+| long | 6 | put the white mug on the plate and put the chocolate pudding to the right of the plate | **7** | **7** | 5 |
+| long | 7 | put both the alphabet soup and the cream cheese box in the basket | **13** | 7 | 1 |
+| long | 8 | put both moka pots on the stove | 4 | **5** | 4 |
+| long | 9 | put the yellow and white mug in the microwave and close it | 8 | **12** | 3 |
+
+Regression is best (or tied) on 31 of the 40 tasks, flow on 14, diffusion on 4 (ties counted for each).
+
+**P3-M. One model for 40 tasks vs one model for LIBERO-Goal only** (Goal tasks, the same first 20 starts;
+Goal-only numbers recomputed from the §2 results on starts 0–19)
+
+| Head | Goal-only model (§2) | 40-task model | difference |
+|---|---|---|---|
+| regression | 97.0 % | 88.0 % | −9.0 points |
+| flow | 85.5 % | 73.5 % | −12.0 points |
+| diffusion | 85.5 % | 67.0 % | −18.5 points |
+
+**For context only (not a direct comparison):** published LIBERO results (OpenVLA paper, Kim et al. 2024) train
+one model **per suite** and test 500 episodes per suite: Diffusion Policy (from scratch) 78.3 / 92.5 / 68.3 / 50.5 %
+(mean 72.4 %), Octo (fine-tuned) 75.1 % mean, OpenVLA (7B, fine-tuned) 84.7 / 88.4 / 79.2 / 53.7 % (mean 76.5 %).
+Our regression head reaches a 78.5 % mean with **one** 7.7 M-parameter model for all 40 tasks (on 200 episodes per
+suite).
+
+**Conclusions**
+1. **Regression is the best head on all 40 instructions**: best on every suite, mean 78.5 % vs 65.1 % (flow) and
+   49.0 % (diffusion). The differences (13 and 30 points) are far above the noise (±1.3 points on a mean of 800
+   episodes). The ranking is the same as on LIBERO-Goal alone (§2), but the gaps are larger.
+2. **Flow beats diffusion everywhere** (by 6–29 points per suite), as in §4a: with the same network and training it is
+   the better generative head.
+3. **Long-horizon tasks are the hardest for every head** (34–57 %). All heads fail mostly on the tasks with two
+   similar objects (two mugs, two moka pots: 0–5 / 20).
+4. **Sharing one model across 40 tasks costs accuracy on each suite** (Goal: −9 to −18.5 points). The cost is
+   smallest for regression and largest for diffusion.
+5. **Limitation: equal training time, not equal convergence.** One epoch is 5.3× longer than on LIBERO-Goal, so the
+   generative heads got 40 epochs (~38.5k steps) and their best checkpoint was the **last** one; on LIBERO-Goal
+   they needed ~270–290 epochs. The comparison therefore answers "which head is best for a fixed, small compute
+   budget". The question "do they catch up with more training?" is tested in P3-L below.
+6. **Why regression wins** (same argument as §2–§5): LIBERO demonstrations are close to one way of doing each task
+   once the instruction and the images are known, so there are no several modes for diffusion/flow to capture;
+   regression learns the single answer directly, faster and with less data per task. Where several answers do
+   exist (empty instruction, §5) the generative heads behave better (they still finish some task).
+
+**P3-L. Flow trained longer (fairness check) — running**
+`bash scripts/run_phase3_flow_long.sh`: flow, all 40 tasks, **150 epochs** (≈ 144k steps, 2.6× the LIBERO-Goal
+run), alone on the GPU, checkpoints at epochs 50 / 100 / 150 (`outputs/flow_long_all/`), then the same 800
+episodes. Started 7 Dec 00:46. *(results to be added)*
+
+**Step 19 (demo for 40 instructions):** `demo/app.py` now lists all 40 tasks (`[suite id] instruction`), "auto"
+matches over all 40, and a "Trained on" switch chooses the Phase 3 models (`outputs/<head>_all`) or the Goal-only
+models (which refuse non-Goal tasks). Tested 7 Dec: regression (40 tasks) on "pick up the black bowl on the stove
+and place it on the plate" (Spatial 7, start 0) → SUCCESS in 105 steps; flow (40 tasks) on the rewording "put the
+book in the back part of the caddy" → auto-matched to Long 5 (CLIP 0.93) → SUCCESS in 253 steps; Goal-only model on
+a Spatial task → refused with a message. `scripts/run_live.py` works with the Phase 3 models via
+`--ckpt outputs/<head>_all/best.pt --suite <suite>`.

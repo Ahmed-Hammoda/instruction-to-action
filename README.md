@@ -57,6 +57,18 @@ Paraphrase SR: 3 held-out rewordings per task × 10 start states (300 episodes).
 including the 4 DINOv2 images, on an RTX 3050 laptop GPU. Instruction swap (same start, other command) keeps the
 success rate of every head (95.6 / 85.2 / 88.9 %); changing the command mid-episode fails for all (8–9 %).
 
+All 40 instructions (Phase 3): **one** model per head for the four LIBERO suites, 10 tasks × 20 start states =
+200 episodes per suite:
+
+| Model | Spatial | Object | Goal | Long | **Mean** |
+|---|---|---|---|---|---|
+| Regression head | **78.5 %** | **91.0 %** | **88.0 %** | **56.5 %** | **78.5 %** |
+| Flow-matching head (10 steps) | 68.5 % | 72.0 % | 73.5 % | 46.5 % | 65.1 % |
+| Diffusion head (10 steps) | 51.5 % | 43.5 % | 67.0 % | 34.0 % | 49.0 % |
+
+Same training budget for the three heads (regression 20 epochs, diffusion and flow 40); a longer flow run (150
+epochs) is in progress as a fairness check, see [EXPERIMENTS.md](EXPERIMENTS.md) §8.
+
 ## Repository layout
 
 ```
@@ -147,11 +159,18 @@ python scripts/08_eval_sim.py --ckpt outputs/flow_libero_goal/best.pt --ddim-ste
 # Language tests: instruction swap (at the start and mid-episode), held-out rewordings, empty instruction.
 python scripts/09_language_tests.py --ckpt outputs/diffusion_libero_goal/best.pt
 
+# Phase 3: train the three heads on all 40 instructions, then test each on the 4 suites (~5 h on the laptop).
+bash scripts/run_phase3.sh
+python scripts/12_phase3_report.py                       # tables per suite / per task
+python scripts/08_eval_sim.py --ckpt outputs/regression_all/best.pt --suite libero_spatial --episodes-per-task 20
+
 # Live demo: type an instruction, watch the robot do it in the MuJoCo window, then type the next one.
 python scripts/run_live.py --instruction "put the bowl on the plate"
 python scripts/run_live.py --policy regression --instruction "open the middle drawer of the cabinet"
+python scripts/run_live.py --ckpt outputs/regression_all/best.pt --suite libero_object --instruction "pick up the milk and place it in the basket"
 
-# Gradio demo in the browser (http://localhost:7860): pick a task or type any sentence, get a video + SUCCESS/FAIL.
+# Gradio demo in the browser (http://localhost:7860): pick one of the 40 tasks or type any sentence, choose the
+# action head and the model (all 40 tasks or Goal only), get a video + SUCCESS/FAIL.
 python demo/app.py
 
 # Deliverable 2 notebook: acquisition, quality checks, labeling, preprocessing, split, baseline results.
@@ -178,7 +197,7 @@ is complete at whichever phase it stops.
 | 0 · Foundations | Data, feature cache, from-scratch Transformer and diffusion, offline baseline | 0 | ✅ done |
 | 1 · First live robot | Trained policies, success rates in the simulator, live demo | 10 | ✅ done |
 | 2 · Experiments and language | Flow matching, ablations, instruction swap and paraphrases, Gradio demo | 10 | ✅ done |
-| 3 · All 40 instructions | One model for the four LIBERO suites | 40 | ⏳ next |
+| 3 · All 40 instructions | One model for the four LIBERO suites | 40 | ✅ done (long flow run in progress) |
 | 4 · LIBERO-90 | 129 tasks with demonstrations in 20+ scenes | 111 | ⏳ (data checked) |
 | 5 · Server upgrades | Optional, each upgrade measured against the previous model | 111 | ⏳ |
 | 6 · Delivery | Results, report, slides, demo video | — | ⏳ |
@@ -206,9 +225,9 @@ is complete at whichever phase it stops.
 - [x] 16 · Gradio demo: `python demo/app.py` → task or free text, action head, start position → video + SUCCESS/FAIL
 
 **Phase 3 · All 40 instructions**
-- [ ] 17 · Regression, diffusion and flow matching trained on all four suites
-- [ ] 18 · Success rate per suite (Spatial, Object, Goal, Long)
-- [ ] 19 · Live demo for the 40 instructions
+- [x] 17 · Regression, diffusion and flow matching trained on all four suites (`bash scripts/run_phase3.sh`)
+- [x] 18 · Success rate per suite: regression 78.5 %, flow 65.1 %, diffusion 49.0 % (mean of the 4 suites)
+- [x] 19 · Live demo for the 40 instructions (`demo/app.py`, `scripts/run_live.py --ckpt outputs/<head>_all/best.pt`)
 
 **Phase 4 · LIBERO-90 (129 tasks, 111 instructions)**
 - [ ] 20 · LIBERO-90 data (`jesbu1/libero_90_lerobot`): simulator and data conventions already verified; download, adapter, quality checks, cache

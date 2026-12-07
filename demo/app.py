@@ -4,9 +4,11 @@ simulator, and the page shows a video of the robot (left: scene camera, right: w
     python demo/app.py                 # then open http://localhost:7860 in the Windows browser
     python demo/app.py --port 7861
 
-"Task" decides the kitchen's start position and LIBERO's success test. "auto" picks the task closest in meaning to
-your sentence (CLIP similarity). The POLICY always receives exactly the sentence in the text box, so you can test
+"Task" (any of the 40 LIBERO instructions, 4 suites) decides the scene, the start position and LIBERO's success test. "auto" picks the task closest in meaning to
+your sentence (CLIP similarity, over all 40 tasks). The POLICY always receives exactly the sentence in the text box, so you can test
 rewordings ("place the bowl onto the plate") or even a different command than the task (instruction swap).
+"Trained on": the Phase 3 models (all 40 tasks, outputs/<head>_all) or the Phase 1-2 models (LIBERO-Goal only,
+outputs/<head>_libero_goal; these only know the 10 Goal tasks).
 """
 
 import argparse
@@ -23,13 +25,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # the repo root, 
 
 import torch  # noqa: E402
 
-from ita.data.embed import sim_task_names  # noqa: E402
+from ita.data.embed import SUITE_TASKS, sim_task_names  # noqa: E402
 from ita.eval.rollout import MAX_STEPS, LearnedPolicy, SimWorker  # noqa: E402
 from ita.utils import PROJECT_ROOT, load_config  # noqa: E402
 
-SUITE = "libero_goal"
+SUITES = ["libero_spatial", "libero_object", "libero_goal", "libero_10"]
+SHORT = {"libero_spatial": "spatial", "libero_object": "object", "libero_goal": "goal", "libero_10": "long"}
 AUTO = "auto: closest task to my sentence"
-POLICIES = ["diffusion", "flow", "regression"]
+POLICIES = ["regression", "flow", "diffusion"]
+TRAINED_ON = {"all 40 tasks (Phase 3)": "all", "LIBERO-Goal only (Phase 1-2)": "libero_goal"}
 VIDEO_DIR = PROJECT_ROOT / "outputs" / "demo"
 
 
@@ -40,39 +44,51 @@ class Demo:
 
     def __init__(self):
         self.cfg = load_config()
-        self.names = sim_task_names(SUITE)
+        self.tasks = [(s, i, n) for s in SUITES if s in SUITE_TASKS for i, n in enumerate(sim_task_names(s))]
+        self.labels = [f"[{SHORT[s]} {i}] {n}" for s, i, n in self.tasks]
         self.policies: dict[str, LearnedPolicy] = {}
         self.sim = SimWorker(flip=self.cfg["eval"]["flip_sim_images"])
         self.lock = threading.Lock()
         VIDEO_DIR.mkdir(parents=True, exist_ok=True)
 
-    def policy(self, name: str) -> LearnedPolicy:
-        if name not in self.policies:
-            ckpt = PROJECT_ROOT / "outputs" / f"{name}_{SUITE}" / "best.pt"
-            self.policies[name] = LearnedPolicy(ckpt, self.cfg["data"]["cache_dir"],
-                                                execute_steps=self.cfg["eval"]["execute_steps"])
-        return self.policies[name]
+    def policy(self, name: str, data: str) -> LearnedPolicy:
+        key = f"{name}_{data}"
+        if key not in self.policies:
+            ckpt = PROJECT_ROOT / "outputs" / key / "best.pt"
+            if not ckpt.exists():
+                raise FileNotFoundError(f"{ckpt} not found (train it first)")
+            self.policies[key] = LearnedPolicy(ckpt, self.cfg["data"]["cache_dir"],
+                                               execute_steps=self.cfg["eval"]["execute_steps"])
+        return self.policies[key]
 
-    def match(self, pol: LearnedPolicy, text: str) -> tuple[int, float]:
-        sims = torch.stack([pol.lang_embedding(n) for n in self.names]) @ pol.lang_embedding(text)
-        return int(sims.argmax()), float(sims.max())
+    def match(self, pol: LearnedPolicy, text: str, allowed: list[int]) -> tuple[int, float]:
+        sims = torch.stack([pol.lang_embedding(self.tasks[k][2]) for k in allowed]) @ pol.lang_embedding(text)
+        return allowed[int(sims.argmax())], float(sims.max())
 
-    def run(self, task_choice: str, instruction: str, policy_name: str, start: int):
+    def run(self, task_choice: str, instruction: str, policy_name: str, trained_on: str, start: int):
         instruction = (instruction or "").strip()
         if not instruction:
             return None, "Type an instruction first."
+        data = TRAINED_ON[trained_on]
+        allowed = [k for k, (s, _, _) in enumerate(self.tasks) if data == "all" or s == data]
         with self.lock:
-            pol = self.policy(policy_name)
+            try:
+                pol = self.policy(policy_name, data)
+            except FileNotFoundError as e:
+                return None, f"❌ {e}"
             if task_choice == AUTO:
-                task, score = self.match(pol, instruction)
+                k, score = self.match(pol, instruction, allowed)
                 how = f"auto-matched by meaning (CLIP similarity {score:.2f})"
             else:
-                task, how = self.names.index(task_choice), "chosen in the list"
+                k, how = self.labels.index(task_choice), "chosen in the list"
+                if k not in allowed:
+                    return None, f"❌ The {trained_on} model never saw this suite. Pick a LIBERO-Goal task or the Phase 3 model."
+            suite, task, _ = self.tasks[k]
             # (suite, task, start, record video, goal task, watched tasks): that task's scene, start and success test
-            self.sim.send("reset", (SUITE, task, int(start), True, None, None))
+            self.sim.send("reset", (suite, task, int(start), True, None, None))
             hist = self.sim.recv()["hist"]
             steps, ok, t0 = 0, False, time.time()
-            max_steps = MAX_STEPS.get(SUITE, 300)
+            max_steps = MAX_STEPS.get(suite, 300)
             while steps < max_steps:
                 self.sim.send("step", pol.act([hist], [instruction])[0])
                 r = self.sim.recv()
@@ -81,15 +97,15 @@ class Demo:
                     ok = True
                     break
                 hist = r["hist"]
-            path = VIDEO_DIR / f"{policy_name}_task{task}_start{int(start)}_{int(time.time())}.mp4"
+            path = VIDEO_DIR / f"{policy_name}_{data}_{SHORT[suite]}{task}_start{int(start)}_{int(time.time())}.mp4"
             self.sim.send("save_video", str(path))            # left: scene camera, right: wrist camera
             self.sim.recv()
         verdict = "✅ **SUCCESS**" if ok else "❌ **FAIL**"
         ms = [t for b, t in pol.times_ms[-max(1, steps // 8):]]
         status = (f"{verdict} after {steps} steps ({steps / 20:.1f} s of robot time)\n\n"
                   f"- Robot was told: *\"{instruction}\"*\n"
-                  f"- Success test: task {task}, *\"{self.names[task]}\"* ({how})\n"
-                  f"- Policy: **{policy_name}**, start position {int(start)} | "
+                  f"- Success test: {SHORT[suite]} task {task}, *\"{self.tasks[k][2]}\"* ({how})\n"
+                  f"- Policy: **{policy_name}** trained on {trained_on}, start position {int(start)} | "
                   f"{sum(ms) / len(ms):.0f} ms per action chunk | episode took {time.time() - t0:.0f} s to simulate")
         return str(path), status
 
@@ -99,20 +115,22 @@ def build_ui(demo: Demo):
 
     with gr.Blocks(title="From Instruction to Action") as ui:
         gr.Markdown("# From Instruction to Action\nA from-scratch Transformer policy (frozen DINOv2 + CLIP "
-                    "features) controls a robot arm in the LIBERO kitchen. Pick a task, edit the sentence if you "
-                    "like, and press **Run**. Simulating one attempt takes about 20–40 s.")
+                    "features) controls a robot arm in LIBERO (40 tasks in 4 suites). Pick a task, edit the sentence if "
+                    "you like, and press **Run**. Simulating one attempt takes about 20–40 s.")
         with gr.Row():
             with gr.Column(scale=1):
-                task = gr.Dropdown([AUTO] + demo.names, value=demo.names[8], label="Task (start position + success test)")
-                text = gr.Textbox(value=demo.names[8], label="Instruction given to the robot (free text)")
-                pol = gr.Radio(POLICIES, value="diffusion", label="Action head")
+                first = demo.labels[demo.tasks.index(next(t for t in demo.tasks if t[0] == "libero_goal" and t[1] == 8))]
+                task = gr.Dropdown([AUTO] + demo.labels, value=first, label="Task (scene + start position + success test)")
+                text = gr.Textbox(value=first.split("] ", 1)[1], label="Instruction given to the robot (free text)")
+                pol = gr.Radio(POLICIES, value="regression", label="Action head")
+                trained = gr.Radio(list(TRAINED_ON), value=next(iter(TRAINED_ON)), label="Trained on")
                 start = gr.Slider(0, 49, value=0, step=1, label="Start position (LIBERO's 50 fixed starts)")
                 btn = gr.Button("Run", variant="primary")
             with gr.Column(scale=2):
                 video = gr.Video(label="Robot (left: scene camera, right: wrist camera)", autoplay=True)
                 status = gr.Markdown()
-        task.change(lambda t: gr.update() if t == AUTO else t, task, text)   # picking a task fills its sentence
-        btn.click(demo.run, [task, text, pol, start], [video, status], concurrency_limit=1)
+        task.change(lambda t: gr.update() if t == AUTO else t.split("] ", 1)[1], task, text)   # fills its sentence
+        btn.click(demo.run, [task, text, pol, trained, start], [video, status], concurrency_limit=1)
     return ui
 
 
