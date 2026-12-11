@@ -4,10 +4,10 @@ simulator, and the page shows a video of the robot (left: scene camera, right: w
     python demo/app.py                 # then open http://localhost:7860 in the Windows browser
     python demo/app.py --port 7861
 
-"Task" (any of the 40 LIBERO instructions, 4 suites) decides the scene, the start position and LIBERO's success test. "auto" picks the task closest in meaning to
+"Task" (any of the 40 LIBERO instructions in 4 suites, or the 90 LIBERO-90 tasks) decides the scene, the start position and LIBERO's success test. "auto" picks the task closest in meaning to
 your sentence (CLIP similarity, over all 40 tasks). The POLICY always receives exactly the sentence in the text box, so you can test
 rewordings ("place the bowl onto the plate") or even a different command than the task (instruction swap).
-"Trained on": the Phase 3 models (all 40 tasks) or the Phase 1-2 models (LIBERO-Goal only,
+"Trained on": the Phase 3 models (all 40 tasks), the Phase 4 model (40 tasks + LIBERO-90, outputs/<head>_all90) or the Phase 1-2 models (LIBERO-Goal only,
 outputs/<head>_libero_goal; these only know the 10 Goal tasks). For all 40 tasks the demo uses the model trained to
 convergence when it exists (outputs/<head>_long_all: regression 84.9 %, flow 77.5 %), else outputs/<head>_all.
 """
@@ -26,15 +26,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # the repo root, 
 
 import torch  # noqa: E402
 
-from ita.data.embed import SUITE_TASKS, sim_task_names  # noqa: E402
+from ita.data.embed import sim_task_names  # noqa: E402
 from ita.eval.rollout import MAX_STEPS, LearnedPolicy, SimWorker  # noqa: E402
 from ita.utils import PROJECT_ROOT, load_config  # noqa: E402
 
-SUITES = ["libero_spatial", "libero_object", "libero_goal", "libero_10"]
-SHORT = {"libero_spatial": "spatial", "libero_object": "object", "libero_goal": "goal", "libero_10": "long"}
+SUITES = ["libero_spatial", "libero_object", "libero_goal", "libero_10", "libero_90"]
+SHORT = {"libero_spatial": "spatial", "libero_object": "object", "libero_goal": "goal", "libero_10": "long",
+         "libero_90": "90"}
 AUTO = "auto: closest task to my sentence"
 POLICIES = ["regression", "flow", "diffusion"]
-TRAINED_ON = {"all 40 tasks (Phase 3)": "all", "LIBERO-Goal only (Phase 1-2)": "libero_goal"}
+TRAINED_ON = {"all 40 tasks (Phase 3)": "all", "40 tasks + LIBERO-90 (Phase 4)": "all90",
+              "LIBERO-Goal only (Phase 1-2)": "libero_goal"}
+KNOWS = {"all": SUITES[:4], "all90": SUITES, "libero_goal": ["libero_goal"]}   # suites each model was trained on
 VIDEO_DIR = PROJECT_ROOT / "outputs" / "demo"
 
 
@@ -45,7 +48,7 @@ class Demo:
 
     def __init__(self):
         self.cfg = load_config()
-        self.tasks = [(s, i, n) for s in SUITES if s in SUITE_TASKS for i, n in enumerate(sim_task_names(s))]
+        self.tasks = [(s, i, n) for s in SUITES for i, n in enumerate(sim_task_names(s))]
         self.labels = [f"[{SHORT[s]} {i}] {n}" for s, i, n in self.tasks]
         self.policies: dict[str, LearnedPolicy] = {}
         self.sim = SimWorker(flip=self.cfg["eval"]["flip_sim_images"])
@@ -74,7 +77,7 @@ class Demo:
         if not instruction:
             return None, "Type an instruction first."
         data = TRAINED_ON[trained_on]
-        allowed = [k for k, (s, _, _) in enumerate(self.tasks) if data == "all" or s == data]
+        allowed = [k for k, (s, _, _) in enumerate(self.tasks) if s in KNOWS[data]]
         with self.lock:
             try:
                 pol = self.policy(policy_name, data)
@@ -86,7 +89,7 @@ class Demo:
             else:
                 k, how = self.labels.index(task_choice), "chosen in the list"
                 if k not in allowed:
-                    return None, f"❌ The {trained_on} model never saw this suite. Pick a LIBERO-Goal task or the Phase 3 model."
+                    return None, f"❌ The {trained_on} model never saw this suite. Pick another model or task."
             suite, task, _ = self.tasks[k]
             # (suite, task, start, record video, goal task, watched tasks): that task's scene, start and success test
             self.sim.send("reset", (suite, task, int(start), True, None, None))
@@ -119,7 +122,7 @@ def build_ui(demo: Demo):
 
     with gr.Blocks(title="From Instruction to Action") as ui:
         gr.Markdown("# From Instruction to Action\nA from-scratch Transformer policy (frozen DINOv2 + CLIP "
-                    "features) controls a robot arm in LIBERO (40 tasks in 4 suites). Pick a task, edit the sentence if "
+                    "features) controls a robot arm in LIBERO (40 tasks in 4 suites + LIBERO-90). Pick a task, edit the sentence if "
                     "you like, and press **Run**. Simulating one attempt takes about 20–40 s.")
         with gr.Row():
             with gr.Column(scale=1):

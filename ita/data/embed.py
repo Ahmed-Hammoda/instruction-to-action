@@ -119,6 +119,17 @@ def select_episodes(lowdim: dict[int, dict], suite: str = "all",
     return sorted(ep for ep, d in lowdim.items() if d["task_index"] in tasks)
 
 
+def libero90_cached(cache: str | Path) -> dict[int, int]:
+    """Phase 4: episode id -> task_index of the LIBERO-90 episodes in the cache (ids >= 10000, tasks 40..112),
+    written by scripts/13_cache_libero90.py. Their raw data is deleted after caching, so they are listed from the
+    cache itself (only the small task_index entry of each file is read)."""
+    out = {}
+    for f in sorted((Path(os.path.expanduser(str(cache))) / "episodes").glob("ep1[0-9][0-9][0-9][0-9].npz")):
+        with np.load(f) as z:
+            out[int(z["episode_index"])] = int(z["task_index"])
+    return out
+
+
 def sim_task_names(suite: str) -> list[str]:
     """Instructions of a LIBERO suite in SIMULATOR order (task id 0, 1, ...)."""
     from libero.libero import benchmark

@@ -5,6 +5,8 @@
     python scripts/07_train_policy.py --policy regression  # the baseline, through the same loop
     python scripts/07_train_policy.py --epochs 2 --limit 40   # quick smoke test
     python scripts/07_train_policy.py --obs-history 1      # Step 14: only the current frame (no history)
+    python scripts/07_train_policy.py --policy regression --suite all     # Phase 3: the 40 tasks of the 4 suites
+    python scripts/07_train_policy.py --policy regression --suite all90   # Phase 4: the 40 tasks + LIBERO-90
 
 The action head is chosen with --policy (see ita/training.py: the "action-head switch").
 
@@ -34,7 +36,7 @@ from pathlib import Path
 import torch
 
 from ita.data.dataset import ChunkDataset, split_episodes
-from ita.data.embed import dataset_root, load_lowdim, select_episodes
+from ita.data.embed import dataset_root, libero90_cached, load_lowdim, select_episodes
 from ita.eval.offline import evaluate, hold_previous_predictor, mean_action_predictor
 from ita.training import EMA, POLICY_NAMES, build_policy, save_checkpoint, warmup_cosine
 from ita.utils import PROJECT_ROOT, get_device, load_config, set_seed
@@ -123,8 +125,14 @@ def main():
     torch.backends.cudnn.allow_tf32 = True
 
     lowdim = load_lowdim(dataset_root(d["repo_id"]))
-    episodes = select_episodes(lowdim, args.suite)[: args.limit]
-    task_of = {e: lowdim[e]["task_index"] for e in episodes}
+    if args.suite in ("all90", "libero_90"):    # Phase 4: + LIBERO-90 (cached only, scripts/13_cache_libero90.py)
+        l90 = libero90_cached(d["cache_dir"])
+        episodes = (select_episodes(lowdim, "all") if args.suite == "all90" else []) + sorted(l90)
+        episodes = episodes[: args.limit]
+        task_of = {e: (l90[e] if e in l90 else lowdim[e]["task_index"]) for e in episodes}
+    else:
+        episodes = select_episodes(lowdim, args.suite)[: args.limit]
+        task_of = {e: lowdim[e]["task_index"] for e in episodes}
     if args.overfit:
         first = {}
         for e in episodes:

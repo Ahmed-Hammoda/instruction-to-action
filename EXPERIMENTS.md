@@ -4,11 +4,11 @@ Every experiment we ran, with its setup, exact command, result, and output files
 be written from this file alone. Negative and inconclusive results are included. Numbers are copied from the
 `results.json` files listed in each entry.
 
-> Last updated: 7 Dec 2026 (Phase 3: Steps 17–19, plus fairness re-runs P3-L / P3-R / P3-F)
+> Last updated: 11 Dec 2026 (Phase 4 done: 40 tasks + LIBERO-90, §9)
 
 ---
 
-## Summary of findings (Phases 1–2: LIBERO-Goal, 10 instructions; Phase 3: all 40 instructions)
+## Summary of findings (Phases 1–2: LIBERO-Goal, 10 instructions; Phase 3: all 40 instructions; Phase 4: + LIBERO-90)
 
 | # | Finding | Evidence |
 |---|---|---|
@@ -26,6 +26,9 @@ be written from this file alone. Negative and inconclusive results are included.
 | 12 | **Trained to convergence: regression 84.9 % > flow 77.5 %** (regression 26 epochs, flow 150); the first ranking holds, both heads had been under-trained | §8 P3-F |
 | 13 | Flow beats regression only on the long two-step suite (63.0 vs 59.5 %, within noise) | §8 P3-F |
 | 14 | Validation L1 barely predicts success: −0.0007 val L1 came with +6.4 points of success | §8 P3-F |
+| 15 | **One model for 129 tasks / 111 instructions: 87.1 % on LIBERO-90** (88.1 % on the 89 tasks with demos; 73 of 89 tasks ≥ 80 %) | §9 |
+| 16 | **Adding LIBERO-90 hurts the original 40: 84.9 % → 73.8 %** (Spatial −17.5, Long −25.5; Object +1, Goal −2.5): interference between instructions that share a scene and differ only in spatial words or in the number of sub-tasks | §9 |
+| 17 | An instruction with no demos (LIBERO-90 task 51, objects and scene all seen) is never done (0/20): no compositional generalisation | §9 |
 
 ---
 
@@ -595,3 +598,111 @@ a Spatial task → refused with a message. Since 11 Dec the demo loads the model
 (`outputs/regression_long_all`, `outputs/flow_long_all`; falls back to `<head>_all`); re-tested: regression on
 "pick up the alphabet soup and place it in the basket" (Object 0, start 0) → SUCCESS in 137 steps. `scripts/run_live.py` works with the Phase 3 models via
 `--ckpt outputs/<head>_all/best.pt --suite <suite>`.
+
+---
+
+## 9. Phase 4 — 40 tasks + LIBERO-90 (Steps 20–23)
+
+**Goal:** one regression policy for the 40 tasks of the 4 suites **and** LIBERO-90 (90 more tasks in 20 kitchen /
+living-room / study scenes), i.e. 111 distinct instructions (113 task ids, 2 sentences shared), and the question "does one small model still work when
+the number of tasks triples, and does the extra data help or hurt the original 40?". Only the regression head (best
+head trained to convergence, §8 P3-F).
+
+**Step 20 — data (11 Dec).** Source `jesbu1/libero_90_lerobot` (LeRobot v2.0): 3959 episodes, 574,571 frames, 73
+instructions. Frames are stored as PNG inside the parquet files → **69.5 GB raw**, more than the free disk (39 GB),
+so `scripts/13_cache_libero90.py` streams it: 16 parallel downloads (~3.4–4.2 MB/s; one at a time: 1.5 MB/s) →
+DINOv2 features exactly as `05_build_cache.py` (4 views, same augmentation, seeded per episode) → raw file deleted.
+Cache: `~/ita_cache/episodes/ep1xxxx.npz` (ids 10000+, task_index 40–112, so the 40-task ids and all earlier models
+are unchanged); `lang.npz` gets the 73 instructions as rows 40–112.
+
+Checks on the first 37 episodes against `lerobot/libero`:
+
+| Check | Result |
+|---|---|
+| Image orientation (scene and wrist) | upright in both datasets, same as `lerobot/libero` → no flip |
+| Action range | inside the 40-task min/max on every dimension; gripper −1 / +1 |
+| State range | inside, except the axis-angle dims 3–4 (−4.36…4.52 vs −3.64…3.67): slightly outside [−1, 1] after normalisation, harmless |
+| Instructions | 73 in the data; the simulator's 90 tasks use 74 → sim task 51 "pick up the butter and put it in the basket" has **no demos** (tested anyway = an unseen-instruction test); 2 LIBERO-90 sentences also exist in the 40 ("turn on the stove", "pick up the book and place it in the back compartment of the caddy") |
+| Cached features | same shapes / dtype as the 40-task cache; DINOv2 feature mean/std match (−0.017 / 2.35 vs −0.010 / 2.38) |
+
+**Steps 21–22 — training and evaluation** (`bash scripts/run_phase4.sh`, then `python scripts/14_phase4_report.py`):
+regression, `--suite all90` (1693 + 3959 = 5652 demos, ~848k frames), up to 40 epochs, eval every 2, patience 10,
+alone on the GPU; then LIBERO-90 (90 tasks × 20 starts = 1800 episodes, max 400 steps) and the 4 suites (800
+episodes), compared with the Phase 3 model (`regression_long_all`) on the same starts.
+The first cache run was killed at 1614/3959 episodes by a Windows Update restart (11 Dec 04:22); the build is
+resumable, so it was restarted at 10:15 without losing work (speed ~13–14 episodes/min, 30–38 frames/s; cache done 12:48).
+
+### Results (P4, 11 Dec)
+
+**Training** (`outputs/regression_all90`, val = 10 % of demos of all 113 task ids, so val L1 is not comparable to Phase 3):
+
+| Model | train / val demos | val L1 | grip acc | best epoch | epochs run | minutes |
+|---|---|---|---|---|---|---|
+| 40 tasks (Phase 3, `regression_long_all`) | 1525 / 168 | 0.1008 | 0.940 | 26 | 42 | 50 |
+| 40 + LIBERO-90 (Phase 4, `regression_all90`) | 5088 / 564 | 0.0957 | 0.946 | 12 | 22 | 83 |
+
+Early stop at epoch 22 (no better val L1 for 10 epochs); train loss kept falling (0.0852 → 0.0756) while val L1 was flat
+from epoch 12 → mild overfitting, the epoch-12 weights are used. ~3.75 min per epoch (4× the data of Phase 3).
+
+**LIBERO-90** (90 tasks × 20 starts = 1800 episodes, max 400 steps, 122 min):
+
+| | Success |
+|---|---|
+| All 90 tasks | **87.1 %** |
+| The 89 tasks with demos | **88.1 %** |
+| Task 51 "pick up the butter and put it in the basket" (no demos) | 0 / 20 |
+
+Tasks (of the 89) by success: 34 at 100 %, 39 at 80–95 %, 12 at 50–75 %, 3 at 20–45 %, 1 below 20 %. Full per-task table:
+`python scripts/14_phase4_report.py`. The weakest tasks all hinge on **which object / which place**:
+
+| Task | Instruction | Success |
+|---|---|---|
+| 81 | pick up the book and place it in the **front** compartment of the caddy | 1/20 |
+| 12 | put the black bowl **at the back** on the plate | 5/20 |
+| 83 | pick up the book and place it in the **right** compartment of the caddy | 9/20 |
+| 47 | pick up the cream cheese box and put it in the basket | 9/20 |
+| 75 | pick up the book and place it in the **right** compartment of the caddy | 10/20 |
+| 23 | close the bottom drawer of the cabinet and open the top drawer | 12/20 |
+| 36 / 65 | put the white bowl on the plate / put the red mug on the **left** plate | 12/20 |
+
+The same "front / left / right compartment" sentences appear in 3 study scenes with different success (front: 14, 18, 1 /20),
+so the scene layout matters as much as the word.
+
+**Original 40 tasks** (same 800 starts as Phase 3):
+
+| Suite | trained on 40 tasks (P3-F) | trained on 40 + LIBERO-90 (P4) | difference |
+|---|---|---|---|
+| Spatial | 91.5 % | 74.0 % | **−17.5** |
+| Object | 97.0 % | 98.0 % | +1.0 |
+| Goal | 91.5 % | 89.0 % | −2.5 |
+| Long (LIBERO-10) | 59.5 % | 34.0 % | **−25.5** |
+| **Mean** | **84.9 %** | **73.8 %** | **−11.1** |
+
+Per task, the losses are concentrated where instructions differ by small words:
+
+- **Spatial** (all "pick up the black bowl [location] and place it on the plate"): "between the plate and the ramekin"
+  100 → 50 %, "next to the plate" 90 → 60 %, "in the top drawer" 100 → 70 %, "on the ramekin" 40 → 10 %. LIBERO-90 adds
+  many more black-bowl-on-plate tasks in similar scenes ("at the back", "at the front", "middle").
+- **Long:** "turn on the stove and put the moka pot on it" 95 → 0 %, "put the yellow and white mug in the microwave and close
+  it" 50 → 0 %, "both the cream cheese box and the butter in the basket" 90 → 15 %; but "put both moka pots on the stove"
+  15 → 60 % and "white mug on the plate and pudding right of the plate" 20 → 50 %. **Videos** (first start of each task):
+  on the stove task the robot puts the moka pot on the stove and never turns the stove on, which is exactly LIBERO-90
+  task 19 "put the moka pot on the stove" in the same kitchen scene; on the microwave task it goes to the microwave door
+  without picking up the mug (LIBERO-90 has "open / close the microwave" in that scene). The model executes a **single-step
+  LIBERO-90 task that shares the scene** instead of the two-step instruction.
+- **Object / Goal:** unchanged within noise (tasks differ by object or goal, which CLIP separates well).
+
+**Reading.**
+1. Scale works: one 7.7 M model trained from scratch does 89 LIBERO-90 tasks at 88 %, with no change to the architecture.
+2. But more tasks **interfere** when they share a scene: the sentence embedding (one CLIP vector) does not separate
+   "the bowl next to the plate" from "the bowl between the plate and the ramekin", or "A and B" from "B", strongly
+   enough, and the policy falls back to the behaviour that has more demos in that scene. This matches the Phase 2
+   language test (§5): rewordings that CLIP puts closer to another task fail.
+3. Not compositional: an unseen pairing of seen object (butter) and seen target (basket) is never done.
+4. For the original 40 tasks the best model stays `regression_long_all` (84.9 %); the Phase 4 model is the one to use
+   when the 73 extra instructions are needed (demo choice "40 tasks + LIBERO-90").
+5. Fixes we did not try (Phase 5): CLIP word tokens instead of one sentence vector (step 26), task-balanced sampling, a
+   bigger model, or fine-tuning on the 40 after LIBERO-90.
+
+**Step 23 — demo:** `demo/app.py` lists the 90 LIBERO-90 tasks (`[90 i] ...`) and a "40 tasks + LIBERO-90 (Phase 4)"
+model (`outputs/regression_all90`).

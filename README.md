@@ -165,6 +165,10 @@ python scripts/09_language_tests.py --ckpt outputs/diffusion_libero_goal/best.pt
 bash scripts/run_phase3.sh
 bash scripts/run_phase3_flow_long.sh                     # fairness: flow 150 epochs (~3 h + 1 h eval)
 bash scripts/run_phase3_regression_long.sh               # fairness: regression to convergence (~1 h + 1 h eval)
+
+# Phase 4: LIBERO-90 into the cache (streaming, ~9 h), train regression on 40 tasks + LIBERO-90, test (~5 h).
+bash scripts/run_phase4.sh
+python scripts/14_phase4_report.py
 python scripts/12_phase3_report.py                       # tables per suite / per task
 python scripts/08_eval_sim.py --ckpt outputs/regression_long_all/best.pt --suite libero_spatial --episodes-per-task 20
 
@@ -234,10 +238,10 @@ is complete at whichever phase it stops.
 - [x] 19 · Live demo for the 40 instructions (`demo/app.py`, `scripts/run_live.py --ckpt outputs/<head>_all/best.pt`)
 
 **Phase 4 · LIBERO-90 (129 tasks, 111 instructions)**
-- [ ] 20 · LIBERO-90 data (`jesbu1/libero_90_lerobot`): simulator and data conventions already verified; download, adapter, quality checks, cache
-- [ ] 21 · Train on 129 tasks
-- [ ] 22 · Evaluate on the original 40 tasks and on LIBERO-90
-- [ ] 23 · Live demo for 111 instructions
+- [x] 20 · LIBERO-90 data (`jesbu1/libero_90_lerobot`, 69.5 GB raw): streamed into the feature cache by `scripts/13_cache_libero90.py` (download → DINOv2 → delete); conventions checked
+- [x] 21 · Train on 129 tasks (regression, 22 epochs, best epoch 12, 83 min)
+- [x] 22 · Evaluate: LIBERO-90 87.1 % (88.1 % on the 89 tasks with demos); original 40 tasks 73.8 % (vs 84.9 % when trained on the 40 only: interference)
+- [x] 23 · Live demo for 111 instructions (`demo/app.py`: LIBERO-90 tasks + Phase 4 model)
 
 **Phase 5 · Server upgrades (optional)**
 - [ ] 24 · Fine-tuned DINOv2 with live augmentation
