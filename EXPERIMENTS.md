@@ -591,5 +591,7 @@ matches over all 40, and a "Trained on" switch chooses the Phase 3 models (`outp
 models (which refuse non-Goal tasks). Tested 7 Dec: regression (40 tasks) on "pick up the black bowl on the stove
 and place it on the plate" (Spatial 7, start 0) → SUCCESS in 105 steps; flow (40 tasks) on the rewording "put the
 book in the back part of the caddy" → auto-matched to Long 5 (CLIP 0.93) → SUCCESS in 253 steps; Goal-only model on
-a Spatial task → refused with a message. `scripts/run_live.py` works with the Phase 3 models via
+a Spatial task → refused with a message. Since 11 Dec the demo loads the models trained to convergence for "all 40 tasks"
+(`outputs/regression_long_all`, `outputs/flow_long_all`; falls back to `<head>_all`); re-tested: regression on
+"pick up the alphabet soup and place it in the basket" (Object 0, start 0) → SUCCESS in 137 steps. `scripts/run_live.py` works with the Phase 3 models via
 `--ckpt outputs/<head>_all/best.pt --suite <suite>`.

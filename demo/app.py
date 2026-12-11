@@ -7,8 +7,9 @@ simulator, and the page shows a video of the robot (left: scene camera, right: w
 "Task" (any of the 40 LIBERO instructions, 4 suites) decides the scene, the start position and LIBERO's success test. "auto" picks the task closest in meaning to
 your sentence (CLIP similarity, over all 40 tasks). The POLICY always receives exactly the sentence in the text box, so you can test
 rewordings ("place the bowl onto the plate") or even a different command than the task (instruction swap).
-"Trained on": the Phase 3 models (all 40 tasks, outputs/<head>_all) or the Phase 1-2 models (LIBERO-Goal only,
-outputs/<head>_libero_goal; these only know the 10 Goal tasks).
+"Trained on": the Phase 3 models (all 40 tasks) or the Phase 1-2 models (LIBERO-Goal only,
+outputs/<head>_libero_goal; these only know the 10 Goal tasks). For all 40 tasks the demo uses the model trained to
+convergence when it exists (outputs/<head>_long_all: regression 84.9 %, flow 77.5 %), else outputs/<head>_all.
 """
 
 import argparse
@@ -55,6 +56,9 @@ class Demo:
         key = f"{name}_{data}"
         if key not in self.policies:
             ckpt = PROJECT_ROOT / "outputs" / key / "best.pt"
+            longer = PROJECT_ROOT / "outputs" / f"{name}_long_{data}" / "best.pt"   # trained to convergence
+            if longer.exists():
+                ckpt = longer
             if not ckpt.exists():
                 raise FileNotFoundError(f"{ckpt} not found (train it first)")
             self.policies[key] = LearnedPolicy(ckpt, self.cfg["data"]["cache_dir"],
