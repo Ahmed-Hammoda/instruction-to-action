@@ -243,16 +243,20 @@ is complete at whichever phase it stops.
 - [x] 22 · Evaluate: LIBERO-90 87.1 % (88.1 % on the 89 tasks with demos); original 40 tasks 73.8 % (vs 84.9 % when trained on the 40 only: interference)
 - [x] 23 · Live demo for 111 instructions (`demo/app.py`: LIBERO-90 tasks + Phase 4 model)
 
-**Phase 5 · Server upgrades (optional)**
-- [ ] 24 · Fine-tuned DINOv2 with live augmentation
-- [ ] 25 · Image patch tokens
-- [ ] 26 · CLIP word tokens and training rewordings
-- [ ] 27 · Bigger model, bf16
-- [ ] 28 · SmolVLA as a pretrained reference
+**Phase 5 · One model for everything (111 instructions, any wording, typos, unknown commands refused)**
+- [x] 24 · Auto-correct front-end: rewording/typo generator, held-out test sentences, matcher (`ita/data/language.py`), demo checkbox; text test: typos 99 %, hard rewordings 95 %, unknown commands refused 100 %
+- [x] 25 · Word-level model: one CLIP vector per word, training on rewordings and typos → `outputs/regression_lang_all90` (7.84 M, best epoch 18, 274 min; old models kept)
+- [x] 26 · Tests: original 40 tasks **87.1 %** (best), LIBERO-90 **90.3 %**, unseen butter task 11/20; with auto-correct: typos 84.8 %, hard rewordings 81.2 %, Phase 2 rewordings 90.0 % (`scripts/18_phase5_report.py`)
+- [ ] 27 · Optional: fine-tune on the 40 if they stay under 90 %; bigger model (about 25 M parameters)
 
-**Phase 6 · Delivery**
-- [ ] 29 · Results table, charts, demo video
-- [ ] 30 · Report, slides, rehearsed live demo, clean install from a fresh clone
+**Phase 6 · Extra upgrades (optional, bigger GPU)**
+- [ ] 28 · Fine-tuned DINOv2 with live augmentation
+- [ ] 29 · Image patch tokens
+- [ ] 30 · SmolVLA as a pretrained reference
+
+**Phase 7 · Delivery** (kept up to date after every phase, so the project can be presented whenever it stops)
+- [ ] 31 · Results table, charts, demo video, professor summary doc
+- [ ] 32 · Report, slides, rehearsed live demo, clean install from a fresh clone
 
 ## Team
 

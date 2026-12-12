@@ -7,6 +7,8 @@
     python scripts/07_train_policy.py --obs-history 1      # Step 14: only the current frame (no history)
     python scripts/07_train_policy.py --policy regression --suite all     # Phase 3: the 40 tasks of the 4 suites
     python scripts/07_train_policy.py --policy regression --suite all90   # Phase 4: the 40 tasks + LIBERO-90
+    python scripts/07_train_policy.py --policy regression --suite all90 --lang-tokens --lang-aug \
+        --out outputs/regression_lang_all90        # Phase 5: word-level instruction + rewordings/typos (lang_bank.npz)
 
 The action head is chosen with --policy (see ita/training.py: the "action-head switch").
 
@@ -111,6 +113,11 @@ def main():
     p.add_argument("--limit", type=int, default=None, help="use only the first N episodes (testing)")
     p.add_argument("--obs-history", type=int, default=None, help="past frames given to the model "
                    "(default: data.obs_history = 2). Step 14 ablation: --obs-history 1")
+    p.add_argument("--lang-tokens", action="store_true", help="Phase 5: give the instruction word by word "
+                   "(CLIP word-piece states from <cache>/lang_bank.npz, scripts/15_build_lang_bank.py)")
+    p.add_argument("--lang-aug", action="store_true", help="Phase 5: train on the bank's rewordings and typos")
+    p.add_argument("--p-orig", type=float, default=0.3, help="with --lang-aug: share of samples that keep the "
+                   "original sentence")
     p.add_argument("--out", default=None)
     args = p.parse_args()
 
@@ -156,9 +163,22 @@ def main():
     out = Path(args.out or default_out); out.mkdir(parents=True, exist_ok=True)
     (out / "split.json").write_text(json.dumps({"suite": args.suite, "train": train_ids, "val": val_ids}))
 
+    bank = None
+    if args.lang_tokens or args.lang_aug:                    # Phase 5: instruction variants from the bank
+        from ita.data.language import load_bank
+        bank = load_bank(d["cache_dir"])
+        cfg["model"]["lang_tokens"] = bool(args.lang_tokens)  # stored in the checkpoint's cfg -> used by the evaluator
+        cfg["model"]["lang_max_len"] = bank["max_len"]
+        d["lang_aug"] = {"p_orig": args.p_orig if args.lang_aug else 1.0, "variants": int(bank["pooled"].shape[1])}
+        print(f"[lang] bank: {bank['pooled'].shape[0]} instructions x {bank['pooled'].shape[1]} variants, "
+              f"{bank['max_len']} word pieces | word tokens: {args.lang_tokens} | "
+              f"original sentence in {d['lang_aug']['p_orig']:.0%} of training samples", flush=True)
+    p_orig = d["lang_aug"]["p_orig"] if bank is not None else 1.0
     # In overfit mode the model must see exactly what it is tested on: clean images (train=False).
-    train_ds = ChunkDataset(d["cache_dir"], train_ids, d["obs_history"], d["action_horizon"], train=not args.overfit)
-    val_ds = ChunkDataset(d["cache_dir"], val_ids, d["obs_history"], d["action_horizon"], train=False)
+    train_ds = ChunkDataset(d["cache_dir"], train_ids, d["obs_history"], d["action_horizon"], train=not args.overfit,
+                            lang_bank=bank, p_orig=p_orig)
+    val_ds = ChunkDataset(d["cache_dir"], val_ids, d["obs_history"], d["action_horizon"], train=False,
+                          lang_bank=bank)
     print(f"[data] {args.suite}{' OVERFIT' if args.overfit else ''}: {len(train_ids)} train episodes "
           f"({len(train_ds)} samples), {len(val_ids)} val episodes ({len(val_ds)} samples)", flush=True)
 

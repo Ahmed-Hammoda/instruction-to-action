@@ -12,6 +12,8 @@ end-effector path (printed as the mean position error in cm).
 
 Writes to --out (default outputs/eval/<policy>_<suite>/):
     results.json       success rate per task and overall, every episode, inference time
+    progress.jsonl     every finished episode, saved at once: a run that was interrupted (crash, restart,
+                       sleeping laptop) continues from there when the same command is started again
     videos/            the first --videos initial states of every task, named ..._success.mp4 / _fail.mp4
                        (left: scene camera, right: wrist camera, both upright)
 """
@@ -89,8 +91,10 @@ def main():
           f"episodes, {args.workers} simulators in parallel", flush=True)
 
     t0 = time.time()
+    tag = "replay" if args.replay else f"{Path(args.ckpt).resolve()}@{os.path.getmtime(args.ckpt):.0f}"
     done = run_episodes(policy, episodes, args.workers, flip=ev["flip_sim_images"],
-                        log=lambda s: print(s, flush=True))
+                        log=lambda s: print(s, flush=True), progress=out / "progress.jsonl",
+                        tag=f"{tag}|{args.seed}|{args.ddim_steps}|{args.noise_scale}")
     res = summarize(done)
     res.update({"policy": label, "suite": args.suite, "ckpt": args.ckpt, "minutes": (time.time() - t0) / 60,
                 "execute_steps": ev["execute_steps"], "ddim_steps": args.ddim_steps, "noise_scale": args.noise_scale})
@@ -100,7 +104,7 @@ def main():
         for e in done:
             if e.init_index == 0:
                 ref = demo_states[e.instruction]
-                for k, s in enumerate(e.extra["states"]):
+                for k, s in enumerate(e.extra.get("states", [])):   # (not kept for resumed episodes)
                     t = k * ev["execute_steps"]
                     if t < len(ref):
                         errs.append(np.linalg.norm(s[:3] - ref[t, :3]))

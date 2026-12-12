@@ -4,7 +4,7 @@ Every experiment we ran, with its setup, exact command, result, and output files
 be written from this file alone. Negative and inconclusive results are included. Numbers are copied from the
 `results.json` files listed in each entry.
 
-> Last updated: 11 Dec 2026 (Phase 4 done: 40 tasks + LIBERO-90, §9)
+> Last updated: 11 Dec 2026 (Phase 4 done, §9; Phase 5 started: language robustness, §10)
 
 ---
 
@@ -706,3 +706,117 @@ Per task, the losses are concentrated where instructions differ by small words:
 
 **Step 23 — demo:** `demo/app.py` lists the 90 LIBERO-90 tasks (`[90 i] ...`) and a "40 tasks + LIBERO-90 (Phase 4)"
 model (`outputs/regression_all90`).
+
+---
+
+## 10. Phase 5 — One model for everything: any wording, typos, unknown commands refused (Steps 24–27)
+
+**Goal:** one model for the 111 instructions that also works with rewordings and spelling mistakes, and refuses
+commands it was never taught. Old models are kept; nothing in `outputs/` is overwritten.
+
+### Step 24 — instruction bank and auto-correct front-end (11 Dec)
+
+**Bank** (`scripts/15_build_lang_bank.py`, `ita/data/language.py`): 113 task rows × 64 variants = 7,232 sentences
+(7,216 distinct), variant 0 = the original sentence. Variants are made automatically: sentence structure ("pick up X
+and place it in Y" → "put X in Y", "grab X and put it in Y"), synonyms chosen once per sentence (put/place/set,
+cabinet/cupboard, plate/dish, next to/beside, back/rear, moka pot/coffee pot, ...), "and" → ", then", fillers
+("please", "can you", "now"), dropped articles, and in 40 % of variants 1–3 spelling mistakes (swap, drop, double,
+neighbouring key; never the first letter, and never a mistake that makes another real word, e.g. "black" → "back").
+Colours, objects and the direction itself are never changed. Encoded once by the frozen CLIP text tower: sentence
+vector (512) + up to 32 word-piece vectors (longest sentence 27 pieces). File: `~/ita_cache/lang_bank.npz` (312 MB).
+
+**Held-out test sentences** (never in the bank, checked): 40 hand-written "hard" rewordings, one per original task,
+with wording the generator does not produce (`HARD_PARAPHRASES`: "light up the stove", "slot the book into the
+rearmost compartment of the caddy", "the bowl should end up sitting on the plate"); the 30 Phase 2 rewordings of
+LIBERO-Goal (§5); 14 unknown commands ("open the fridge", "pour the milk into the bowl", "dance").
+
+**Matcher** (`InstructionMatcher`): spelling fixed against the training vocabulary (difflib) → the known instruction
+with the most similar bank variant wins → refused if the best meaning similarity is below a threshold.
+Text-only test (`python scripts/16_matcher_test.py`, `outputs/eval/matcher_test.json`), right instruction AND
+accepted at the chosen threshold, candidates = the 40 original instructions (111 in brackets):
+
+| Similarity used | hard rewordings | Phase 2 rewordings | typos (120) | hard + typo | unknown refused |
+|---|---|---|---|---|---|
+| CLIP sentence vector (best threshold 0.92) | 85 % | 93 % | 97 % | 85 % | 71 % |
+| MiniLM sentence model, threshold 0.80 | 90 % | 93 % | 98 % | 90 % | 100 % |
+| **MiniLM + 0.3 × word overlap, threshold 0.80** | **95 % (92)** | **93 % (93)** | **99 % (99)** | **95 % (90)** | **100 % (100)** |
+
+- CLIP's sentence vectors are all close to each other (every command, even "open the fridge", scores ≥ 0.85), so
+  no threshold separates known from unknown commands. A sentence-similarity model (all-MiniLM-L6-v2, 22 M
+  parameters, frozen, matcher only) puts real rewordings at 0.71–0.95 and unknown commands at ≤ 0.61.
+- The word-overlap term fixes near-identical sentences that a sentence model blurs ("the bowl ON the ramekin" vs
+  "NEXT TO the ramekin"). Ignoring the threshold, the right instruction is found for 98 / 97 / 100 / 98 % (40
+  candidates).
+- Caveat: the threshold (0.80) and the overlap weight (0.3) were chosen on these same test sentences (small sets).
+- Remaining misses: rewordings with no shared content word ("shove the dish toward the front of the cooker", 0.80)
+  are refused rather than mismatched.
+- Demo: checkbox "Auto-correct the command" (`demo/app.py`). Checked live: "open the fridge" → refused (0.53),
+  "pls opne the midle drawer of the cabnet" → "open the middle drawer of the cabinet" → SUCCESS (Phase 3 model).
+  Works with every existing model; it needs no retraining.
+
+### Steps 25–26 — the new model (`regression_lang_all90`, 7.84 M parameters) — results (12 Dec)
+
+**Training** (`--lang-tokens --lang-aug`, 40 tasks + LIBERO-90, 5652 demos): stopped early at epoch 28, best =
+epoch 18, val L1 **0.0958** (Phase 4: 0.0957), 274 min (~8.5 min/epoch, slower than Phase 4 because of the word
+tokens and the random rewording per batch). Validation uses the original sentences only.
+
+**Simulator, original sentences, 10 tasks × 20 starts per suite (same starts as Phases 3–4):**
+
+| Suite | Phase 3 (40 tasks) | Phase 4 (129 tasks, sentence vector) | **Phase 5 (129 tasks, word tokens + rewordings)** |
+|---|---|---|---|
+| LIBERO-Spatial | 91.5 | 74.0 | **90.0** |
+| LIBERO-Object | 97.0 | 98.0 | **97.5** |
+| LIBERO-Goal | 91.5 | 89.0 | **94.0** |
+| LIBERO-Long | 59.5 | 34.0 | **67.0** |
+| **Mean (40 tasks)** | 84.9 | 73.8 | **87.1** |
+
+- The Phase 4 loss on the original 40 is gone: reading the instruction word by word lets the model tell apart
+  sentences that the single CLIP sentence vector blurred together (Spatial +16, Long +33 over Phase 4).
+- Phase 5 is the best model so far on the original 40 (87.1 % vs 84.9 %), although it knows 3× more tasks and was
+  trained mostly on reworded/misspelled sentences (original sentence only 30 % of the time).
+- Same validation L1 as Phase 4 but much better in the simulator → val L1 does not measure task confusion.
+
+**LIBERO-90, original sentences, 90 tasks × 20 starts (1800 episodes):** **90.3 %** overall (Phase 4: 87.1 %);
+**90.7 %** on the 89 tasks with demos (Phase 4: 88.1 %); 38 tasks at 100 %, 76 of 89 ≥ 80 %. Weakest: task 12 "put
+the black bowl at the back on the plate" 40 % (Phase 4 25 %), task 32 "put the ketchup in the top drawer" 55 %
+(Phase 4 100 %). **Task 51, the instruction with no demos** ("pick up the butter and put it in the basket"):
+**11 / 20 = 55 %** (Phase 4: 0 / 20) — the first unseen instruction the policy carries out, composed from "pick up
+the butter" and "put … in the basket" seen in other tasks.
+
+**Robustness in the simulator** (`scripts/17_robustness_sim.py`; 40 tasks × starts 0–9 = 100 episodes per suite and
+test; Phase 2 rewordings: 30 sentences × 10 starts; policy alone, no matcher):
+
+| Test | Phase 3 model (40 tasks) | Phase 3 model + auto-correct | Phase 5 model | **Phase 5 model + auto-correct (final system)** |
+|---|---|---|---|---|
+| Original sentences, same starts 0–9 | 84.0 | 84.0 | 87.5 | 87.5 |
+| 2 spelling mistakes — Spatial / Object / Goal / Long | 84 / 89 / 53 / 62 → 72.0 | 90 / 98 / 89 / 60 → 84.2 (0 % refused) | 83 / 98 / 95 / 58 → 83.5 | 86 / 97 / 91 / 65 → **84.8** (0 % refused) |
+| Hand-written rewordings — Spatial / Object / Goal / Long | 68 / 89 / 79 / 57 → 73.2 | 84 / 98 / 81 / 60 → 80.8 (2 % refused) | 70 / 82 / 77 / 57 → 71.5 | 79 / 97 / 84 / 65 → **81.2** (2 % refused) |
+| Phase 2 rewordings (LIBERO-Goal, 300 episodes) | 66.7 | 85.3 (3 % refused) | 78.0 | **90.0** (3 % refused) |
+
+(Refused sentences count as failures. Auto-correct candidates = the 40 original instructions.)
+
+- Typos: +11.5 points (Goal +42): training on misspelled variants works.
+- Ordinary rewordings (Phase 2): +11.3 points.
+- Hand-written rewordings with phrasing the generator never makes ("light up the stove", "slot the book into the
+  rearmost compartment"): no gain (−1.8, within noise). Generated rewordings do not reach new phrasing; this is the
+  matcher's job (text test: 95 % mapped correctly).
+- **Auto-correct in the simulator** (Phase 3 model): typos 72.0 → 84.2 % (= the original-sentence result, 84.0 %),
+  hand-written rewordings 73.2 → 80.8 %, Phase 2 rewordings 66.7 → 85.3 %. It needs no training and works in front
+  of any model. Remaining loss: a few sentences are refused (22 of 1100 episodes), e.g. one Goal rewording every time.
+- **Final system = Phase 5 model + auto-correct** (12 Dec, `outputs/phase5_robust_new_matcher.log`): typos 84.8 %,
+  hand-written rewordings 81.2 %, Phase 2 rewordings 90.0 % — the best on all three tests, but only 0.6–4.7 points
+  above the Phase 3 model + auto-correct (within the simulator noise below). With auto-correct the remaining gap to
+  the original sentence is 2.7 (typos) and 6.3 (hand-written) points; Long (65 %) is the weakest suite in every test.
+- **The simulator is not exactly repeatable.** The same model, task, start and sentence (typo → corrected to the
+  original) gave the same outcome as the normal evaluation in 93 / 100 episodes (Phase 3 model) and 79 / 90 (Phase 5
+  model, Spatial): GPU batches of different episodes change actions by tiny amounts, which can make a grasp slip.
+  Differences of a few points between runs are therefore noise (consistent with the ±4-point binomial margin at
+  200 episodes).
+
+**Crash safety (11 Dec, during the Phase 5 run).** Every simulator test now appends each finished episode to
+`progress.jsonl` in its output folder at once (flushed to disk), tagged with the checkpoint path and time. Started
+again after a crash, restart or sleep, the same command restores the finished episodes and runs only the rest
+(checked: a 3-episode run, then the same test with 5 episodes → "3 of 5 already done, 2 to run"). `run_phase5.sh`
+skips finished parts; if training is interrupted after epoch 20 (validation flat since epoch 18) it keeps the best
+checkpoint instead of training again.
+
