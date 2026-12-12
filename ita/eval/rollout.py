@@ -158,6 +158,9 @@ class LearnedPolicy:
         lang = np.load(cache / "lang.npz", allow_pickle=True)
         self._lang = {str(t).strip().lower(): torch.from_numpy(e).float() for t, e in zip(lang["text"], lang["emb"])}
         self._clip = None
+        self.word_tokens = bool(self.cfg["model"].get("lang_tokens", False))   # Phase 5 model: word-level input
+        self._words: dict[str, tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
+        self._clip_words = None
         self.times_ms: list[tuple[int, float]] = []         # (batch size, ms) per call
 
     def lang_embedding(self, instruction: str) -> torch.Tensor:
@@ -169,6 +172,18 @@ class LearnedPolicy:
                 self._clip = ClipTextEncoder(self.cfg["encoders"]["text"], "cpu")
             self._lang[key] = self._clip([instruction])[0]
         return self._lang[key]
+
+    def lang_words(self, instruction: str) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Phase 5 models: (sentence vector (512), word-piece states (L, 512), mask (L,)) of ANY sentence, encoded
+        exactly as the training bank (ita/data/language.py: clip_encode), cached per sentence."""
+        key = instruction.strip().lower()
+        if key not in self._words:
+            from ita.data.language import clip_encode, load_clip
+            if self._clip_words is None:
+                self._clip_words = load_clip(self.cfg["encoders"]["text"], "cpu")
+            pooled, tokens, mask = clip_encode(*self._clip_words, [key], self.cfg["model"]["lang_max_len"], "cpu")
+            self._words[key] = (pooled[0], tokens[0].float(), mask[0])
+        return self._words[key]
 
     @torch.no_grad()
     def encode_images(self, imgs: np.ndarray) -> torch.Tensor:
@@ -191,6 +206,11 @@ class LearnedPolicy:
         state = torch.from_numpy(np.stack([f["state"] for f in frames])).view(B, T, -1).to(self.device)
         obs = {"img_scene": scene, "img_wrist": wrist, "state": self.state_norm.normalize(state),
                "lang": torch.stack([self.lang_embedding(s) for s in instructions]).to(self.device)}
+        if self.word_tokens:
+            w = [self.lang_words(s) for s in instructions]
+            obs["lang"] = torch.stack([x[0] for x in w]).to(self.device)
+            obs["lang_tokens"] = torch.stack([x[1] for x in w]).to(self.device)
+            obs["lang_mask"] = torch.stack([x[2] for x in w]).to(self.device)
         chunk = self.policy.predict(self.policy.model, obs, generator=self.generator)   # (B, H, 7) in [-1, 1]
         a = self.action_norm.unnormalize(chunk[:, : self.execute_steps]).clamp(-1, 1)
         a[..., 6] = torch.where(a[..., 6] >= 0, 1.0, -1.0)  # gripper: the demos only use -1 (open) / +1 (close)
@@ -253,13 +273,73 @@ def current_instruction(ep: Episode) -> str:
     return ep.switch[1] if ep.switch is not None and ep.steps >= ep.switch[0] else ep.instruction
 
 
+def _episode_key(ep: Episode) -> str:
+    return json.dumps([ep.suite, ep.task_id, ep.init_index, ep.instruction, ep.goal_task,
+                       ep.switch, ep.extra.get("test"), ep.extra.get("sentence")])
+
+
+def _load_progress(path: Path, tag: str) -> dict[str, dict]:
+    """Finished episodes of an interrupted run with the same `tag` (else start over: the old file is set aside)."""
+    if not path.exists():
+        return {}
+    lines = path.read_text().splitlines()
+    try:
+        head = json.loads(lines[0]) if lines else {}
+    except json.JSONDecodeError:
+        head = {}
+    if head.get("tag") != tag:
+        path.rename(path.with_suffix(f".old{int(time.time())}.jsonl"))
+        return {}
+    out = {}
+    for line in lines[1:]:
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:                 # a line cut off by the crash
+            continue
+        out[r["key"]] = r
+    return out
+
+
 def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool = True,
-                 max_steps: int | None = None, log=print) -> list[Episode]:
-    """Run every episode in the simulator with `policy`; returns them with success / steps filled in."""
+                 max_steps: int | None = None, log=print, progress: str | Path | None = None,
+                 tag: str = "") -> list[Episode]:
+    """Run every episode in the simulator with `policy`; returns them with success / steps filled in.
+
+    progress: a .jsonl file. Every finished episode is appended to it at once (flushed to disk), and episodes
+    already in it (same `tag`, e.g. the checkpoint path + its modification time) are not run again. So a run
+    killed by a crash, a restart or a sleeping laptop continues where it stopped when it is started again."""
     queue = list(episodes)
+    done_eps: list[Episode] = []
+    pfile = None
+    if progress is not None:
+        progress = Path(progress)
+        progress.parent.mkdir(parents=True, exist_ok=True)
+        old = _load_progress(progress, tag)
+        if old:
+            keep = []
+            for ep in queue:
+                r = old.get(_episode_key(ep))
+                if r is None:
+                    keep.append(ep)
+                    continue
+                ep.success, ep.steps = r["success"], r["steps"]
+                if r.get("watch_hit") is not None:
+                    ep.extra["watch_hit"] = r["watch_hit"]
+                done_eps.append(ep)
+            queue = keep
+            log(f"  [resume] {len(done_eps)} of {len(episodes)} episodes already done (from {progress.name}), "
+                f"{len(queue)} to run")
+        new_file = not progress.exists()
+        pfile = progress.open("a")
+        if new_file:
+            pfile.write(json.dumps({"tag": tag}) + "\n")
+            pfile.flush()
+    if not queue:
+        if pfile:
+            pfile.close()
+        return sorted(done_eps, key=lambda e: (e.task_id, e.init_index))
     workers = [SimWorker(flip) for _ in range(min(n_workers, len(queue)))]
     active: dict[int, dict] = {}                     # worker index -> {"ep", "hist"}
-    done_eps: list[Episode] = []
     t0 = time.time()
 
     def start(ids: list[int]):
@@ -304,6 +384,12 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
                                     if ep.video else None)
                     workers[w].recv()
                     done_eps.append(ep)
+                    if pfile is not None:                # saved at once: survives a crash or a restart
+                        pfile.write(json.dumps({"key": _episode_key(ep), "success": bool(ep.success),
+                                                "steps": int(ep.steps),
+                                                "watch_hit": ep.extra.get("watch_hit")}) + "\n")
+                        pfile.flush()
+                        os.fsync(pfile.fileno())
                     finished.append(w)
                     del active[w]
                     n = len(done_eps)
@@ -314,6 +400,8 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
     finally:
         for wk in workers:
             wk.close()
+        if pfile is not None:
+            pfile.close()
     return sorted(done_eps, key=lambda e: (e.task_id, e.init_index))
 
 

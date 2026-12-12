@@ -25,15 +25,16 @@ class RegressionPolicy(nn.Module):
         m, d = cfg["model"], cfg["data"]
         self.horizon, self.action_dim = d["action_horizon"], m["action_dim"]
         self.obs_encoder = ObsEncoder(m["d_model"], m["n_heads"], m["n_enc_layers"], m["d_ff"], m["dropout"],
-                                      m["state_dim"], d["obs_history"])
+                                      m["state_dim"], d["obs_history"], m.get("lang_tokens", False))
         self.queries = nn.Parameter(torch.randn(self.horizon, m["d_model"]) * 0.02)
         self.decoder = Decoder(m["n_dec_layers"], m["d_model"], m["n_heads"], m["d_ff"], m["dropout"])
         self.head = nn.Linear(m["d_model"], self.action_dim)
 
     def forward(self, obs: dict) -> torch.Tensor:
-        memory = self.obs_encoder(obs)
+        memory, key = self.obs_encoder.encode(obs)              # key: padding mask of word tokens, or None
         q = self.queries[None].expand(memory.shape[0], -1, -1)
-        return self.head(self.decoder(q, memory))                              # (B, H, 7)
+        cross = None if key is None else key[:, None, :]       # (B, 1, S): every query ignores padding
+        return self.head(self.decoder(q, memory, cross_mask=cross))           # (B, H, 7)
 
     def compute_loss(self, batch: dict) -> torch.Tensor:
         """Masked L1 over the valid (non-padded) future steps."""

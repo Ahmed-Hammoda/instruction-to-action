@@ -20,6 +20,11 @@ Rules:
   * States and actions are min-max normalised to [-1, 1] with the dataset statistics stored in the
     cache's meta.json, the same numbers the simulator evaluation will use.
 
+Phase 5 (`lang_bank`, see ita/data/language.py): the instruction comes from the bank of encoded variants instead of
+lang.npz. Training picks, per sample, the original sentence with probability `p_orig`, otherwise a random rewording
+/ typo variant; validation always uses the original. The obs dict then also holds
+    "lang_tokens": (L, 512) CLIP word-piece states, "lang_mask": (L,) True = real word piece.
+
 All episodes are held in memory as flat tensors (LIBERO-Goal: ~53k frames, ~330 MB), so a whole batch
 is gathered with a few index operations (`ChunkDataset.batch`) instead of one Python call per sample.
 """
@@ -66,9 +71,10 @@ def split_episodes(episode_ids: list[int], task_of: dict[int, int], val_fraction
 
 class ChunkDataset(Dataset):
     def __init__(self, cache_dir: str, episode_ids: list[int], obs_history: int = 2,
-                 action_horizon: int = 16, train: bool = True):
+                 action_horizon: int = 16, train: bool = True, lang_bank: dict | None = None, p_orig: float = 0.3):
         cache = Path(os.path.expanduser(str(cache_dir)))
         self.obs_history, self.horizon, self.train = obs_history, action_horizon, train
+        self.bank, self.p_orig = lang_bank, p_orig                     # shared between train and val datasets
         self.state_norm, self.action_norm = load_normalizers(cache)
         self.lang_table = torch.from_numpy(np.load(cache / "lang.npz")["emb"]).float()     # (40, 512)
 
@@ -120,13 +126,25 @@ class ChunkDataset(Dataset):
         else:            # clean view, as at evaluation
             vs = vw = torch.zeros(B, self.obs_history, dtype=torch.long)
         prev = torch.where((idx > start)[:, None], self.action[(idx - 1).clamp_min(0)], self.noop[None])
+        obs = {
+            "img_scene": self.scene[hist, vs].float(),              # (B, T_o, 384)
+            "img_wrist": self.wrist[hist, vw].float(),
+            "state": self.state[hist],                              # (B, T_o, 8)
+            "lang": self.lang_table[self.task[idx]],                # (B, 512)
+        }
+        if self.bank is not None:                                   # Phase 5: a variant of the sentence, word by word
+            task = self.task[idx]
+            if self.train:
+                V = self.bank["pooled"].shape[1]
+                v = torch.randint(1, V, (B,), generator=generator)
+                v = torch.where(torch.rand(B, generator=generator) < self.p_orig, 0, v)
+            else:
+                v = torch.zeros(B, dtype=torch.long)
+            obs["lang"] = self.bank["pooled"][task, v]                       # (B, 512)
+            obs["lang_tokens"] = self.bank["tokens"][task, v].float()        # (B, L, 512)
+            obs["lang_mask"] = self.bank["mask"][task, v]                    # (B, L)
         return {
-            "obs": {
-                "img_scene": self.scene[hist, vs].float(),          # (B, T_o, 384)
-                "img_wrist": self.wrist[hist, vw].float(),
-                "state": self.state[hist],                          # (B, T_o, 8)
-                "lang": self.lang_table[self.task[idx]],            # (B, 512)
-            },
+            "obs": obs,
             "actions": self.action[fut],                            # (B, H, 7)
             "action_mask": mask,                                    # (B, H)
             "prev_action": prev,                                    # (B, 7) a_{t-1}; only for a reference baseline
