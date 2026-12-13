@@ -153,10 +153,24 @@ class ChunkDataset(Dataset):
             "frame_index": idx - start,
         }
 
+    def oversample(self, episodes: set[int], factor: int) -> None:
+        """Training only: the frames of `episodes` appear `factor` times per epoch (e.g. the Long tasks, which are
+        10 of 129 tasks), every other frame once. factor 1 = normal."""
+        mask = torch.tensor([int(e) in episodes for e in self.ep_of.tolist()])
+        self.extra = mask.nonzero().flatten().repeat(max(factor, 1) - 1)
+
+    def epoch_len(self) -> int:
+        return len(self) + len(getattr(self, "extra", []))
+
     def iter_batches(self, batch_size: int, shuffle: bool, generator: torch.Generator | None = None,
                      device: str | torch.device = "cpu"):
-        """Yield batches covering every frame once (an epoch), moved to `device`."""
-        order = torch.randperm(len(self), generator=generator) if shuffle else torch.arange(len(self))
+        """Yield batches covering every frame once (an epoch; oversampled frames several times), moved to `device`."""
+        extra = getattr(self, "extra", None)
+        if shuffle and extra is not None and len(extra):
+            idx = torch.cat([torch.arange(len(self)), extra])
+            order = idx[torch.randperm(len(idx), generator=generator)]
+        else:
+            order = torch.randperm(len(self), generator=generator) if shuffle else torch.arange(len(self))
         for i in range(0, len(order), batch_size):
             yield to_device(self.batch(order[i:i + batch_size], generator), device)
 

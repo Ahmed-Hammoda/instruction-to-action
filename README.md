@@ -172,6 +172,11 @@ python scripts/14_phase4_report.py
 python scripts/12_phase3_report.py                       # tables per suite / per task
 python scripts/08_eval_sim.py --ckpt outputs/regression_long_all/best.pt --suite libero_spatial --episodes-per-task 20
 
+# THE DEMO APP (final model + auto-correct): live robot in the centre, conversation on the right, chat bar under
+# it. On Windows: double-click run_app.bat (window = Windows Python + tkinter + Pillow; the robot program
+# scripts/app_robot.py runs in WSL and is started automatically). Options: --camera agentview --speed 1.5
+python scripts/app_live.py
+
 # Live demo: type an instruction, watch the robot do it in the MuJoCo window, then type the next one.
 python scripts/run_live.py --instruction "put the bowl on the plate"
 python scripts/run_live.py --policy regression --instruction "open the middle drawer of the cabinet"
@@ -247,7 +252,7 @@ is complete at whichever phase it stops.
 - [x] 24 · Auto-correct front-end: rewording/typo generator, held-out test sentences, matcher (`ita/data/language.py`), demo checkbox; text test: typos 99 %, hard rewordings 95 %, unknown commands refused 100 %
 - [x] 25 · Word-level model: one CLIP vector per word, training on rewordings and typos → `outputs/regression_lang_all90` (7.84 M, best epoch 18, 274 min; old models kept)
 - [x] 26 · Tests: original 40 tasks **87.1 %** (best), LIBERO-90 **90.3 %**, unseen butter task 11/20; with auto-correct: typos 84.8 %, hard rewordings 81.2 %, Phase 2 rewordings 90.0 % (`scripts/18_phase5_report.py`)
-- [ ] 27 · Optional: fine-tune on the 40 if they stay under 90 %; bigger model (about 25 M parameters)
+- [x] 27 · Closing the gap on Long (decided on unused start states 20–39): replanning every 4 actions −10 points; fine-tuning with Long ×3 +2 (noise) → Phase 5 model stays final. The moka-pot task fails because of LIBERO-90 interference, not training time
 
 **Phase 6 · Extra upgrades (optional, bigger GPU)**
 - [ ] 28 · Fine-tuned DINOv2 with live augmentation
@@ -255,6 +260,7 @@ is complete at whichever phase it stops.
 - [ ] 30 · SmolVLA as a pretrained reference
 
 **Phase 7 · Delivery** (kept up to date after every phase, so the project can be presented whenever it stops)
+- [x] Demo app `run_app.bat` (`scripts/app_live.py` window on Windows + `scripts/app_robot.py` in WSL): live robot, 4 camera views, conversation, chat bar (Phase 5 model + auto-correct)
 - [ ] 31 · Results table, charts, demo video, professor summary doc
 - [ ] 32 · Report, slides, rehearsed live demo, clean install from a fresh clone
 

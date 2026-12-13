@@ -813,6 +813,61 @@ test; Phase 2 rewordings: 30 sentences × 10 starts; policy alone, no matcher):
   Differences of a few points between runs are therefore noise (consistent with the ±4-point binomial margin at
   200 episodes).
 
+### Step 27 — closing the gap to 90 % on the original 40 (13 Dec)
+
+**Where the gap is.** The 3 short suites average 93.8 %; LIBERO-Long (67.0 %) pulls the mean to 87.1 %. One task
+dominates: "turn on the stove and put the moka pot on it" 1/20 (Phase 3: 19/20, Phase 4: 0/20). Video: the robot
+turns the stove on and grasps the moka pot, then hovers beside the stove holding it until time runs out — a
+placement failure, not a language one. It appeared when LIBERO-90 was added (it has two other "moka pot on the stove"
+tasks in a different kitchen; likely cause, not proven).
+
+**Fair decision protocol.** LIBERO has 50 start states per task; the reported results use states 0–19. Every choice
+in Step 27 is made on states **20–39** (never used for reporting), so we do not tune on the test.
+
+**Option 1 — replan more often (no training).** Execute 4 instead of 8 actions of each 16-step chunk before
+predicting again. LIBERO-Long, states 20–39, 200 episodes each:
+
+| Execute per chunk | Long success | moka-pot task |
+|---|---|---|
+| 8 (default) | **59.5 %** | 3 / 20 |
+| 4 | 49.5 % | 2 / 20 |
+
+Worse (−10 points, 7 of 10 tasks lower): the model was trained on smooth 16-step chunks; replanning every 4 steps makes
+the motion less consistent. Rejected; the default stays 8. Note: the same model gets 67.0 % on states 0–19 and 59.5 %
+on states 20–39 — start states alone move Long by ~7 points.
+
+**Option 2 — fine-tune with Long oversampled** (`scripts/run_step27.sh`, `outputs/regression_lang_all90_ftlong`).
+Guards against overfitting: start from the Phase 5 best weights (kept unchanged); keep all 129 tasks and the
+rewording/typo training (only Long frames are repeated, ×3, 763,849 → 946,551 samples per epoch); learning rate 3e-5
+(1/3 of Phase 5); at most 8 epochs; validation every epoch on held-out demos, overall and Long separately, with the
+starting model as epoch 0 (val L1 0.0958, Long 0.1000); early stop after 3 epochs without improvement. Gate: the full
+test (4 suites, states 0–19, + LIBERO-90 to catch forgetting) runs only if Long on states 20–39 reaches ≥ 64.5 %
+(+5 points over 59.5 %).
+
+Training stopped early after epoch 5 (best = epoch 2, 57 min): train loss fell every epoch (0.0776 → 0.0741) while
+validation got slightly worse (all tasks 0.0958 → 0.0960–0.0962, Long 0.1000 → 0.1005–0.1008) — the onset of
+overfitting, stopped by the guard. Gate, LIBERO-Long states 20–39, 200 episodes:
+
+| Long task (states 20–39) | Phase 5 model | fine-tuned (Long ×3) |
+|---|---|---|
+| soup + sauce in basket | 15 | 17 |
+| cream cheese + butter in basket | 19 | 19 |
+| **stove + moka pot** | **3** | **3** |
+| bowl in drawer + close | 18 | 18 |
+| two mugs on plates | 11 | 14 |
+| book in caddy | 14 | 13 |
+| white mug + pudding | 2 | 2 |
+| soup + cream cheese in basket | 16 | 15 |
+| both moka pots on stove | 14 | 16 |
+| mug in microwave + close | 7 | 6 |
+| **Long** | **59.5 %** | **61.5 %** (+2, within noise) |
+
+**Gate failed (needed ≥ 64.5 %); the full test was not run and the Phase 5 model stays the final model.** The
+moka-pot task is unchanged (3/20): showing the Long demos more often does not fix it, so the problem is not too
+little Long training. Together with Phase 3 (40 tasks only: 19/20) this points to interference from the LIBERO-90
+data rather than capacity or training time. The fine-tuned weights are kept in `outputs/regression_lang_all90_ftlong`
+(not used).
+
 **Crash safety (11 Dec, during the Phase 5 run).** Every simulator test now appends each finished episode to
 `progress.jsonl` in its output folder at once (flushed to disk), tagged with the checkpoint path and time. Started
 again after a crash, restart or sleep, the same command restores the finished episodes and runs only the rest

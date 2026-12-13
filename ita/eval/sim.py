@@ -131,9 +131,12 @@ class LiberoSim:
     def success(self) -> bool:
         return bool(self.env.env._check_success())
 
-    def step(self, actions, frames: list | None = None, on_step=None) -> dict:
+    def step(self, actions, frames: list | None = None, on_step=None, display=None, display_every: int = 1) -> dict:
         """Execute a chunk of raw actions (k, 7). Stops early on success.
         frames: if a list, every frame (scene | wrist, upright) is appended to it (videos).
+        display: the live app's hook, called as display(wrist or None) every `display_every` steps; the app renders
+            its own big picture there (any camera, any size). The wrist picture (true orientation) is only passed
+            with the 2 frames the policy needs, so nothing extra is rendered for it. The actions are unchanged.
         on_step: called after every control step (the live viewer syncs its window there)."""
         k = len(actions)
         done, n, prev = False, 0, self.obs
@@ -149,6 +152,10 @@ class LiberoSim:
             if frames is not None:
                 fr = obs_to_frame(self.obs, self.flip)
                 frames.append(np.concatenate([fr["scene"], fr["wrist"]], axis=1))
+            if display is not None:
+                w = self.obs.get("robot0_eye_in_hand_image")
+                if w is not None or i % display_every == 0 or done:
+                    display(None if w is None else np.ascontiguousarray(w[::-1]))
             if on_step is not None:
                 on_step()
             if done:
