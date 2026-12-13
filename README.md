@@ -260,7 +260,7 @@ is complete at whichever phase it stops.
 - [ ] 30 · SmolVLA as a pretrained reference
 
 **Phase 7 · Delivery** (kept up to date after every phase, so the project can be presented whenever it stops)
-- [x] Demo app `run_app.bat` (`scripts/app_live.py` window on Windows + `scripts/app_robot.py` in WSL): live robot, 4 camera views, conversation, chat bar (Phase 5 model + auto-correct)
+- [x] Demo app `run_app.bat` (`scripts/app_live.py` window on Windows + `scripts/app_robot.py` in WSL): 23 rooms with their commands, live robot, 4 camera views, conversation, chat bar, exact-words mode for untrained commands (Phase 5 model + auto-correct)
 - [ ] 31 · Results table, charts, demo video, professor summary doc
 - [ ] 32 · Report, slides, rehearsed live demo, clean install from a fresh clone
 
