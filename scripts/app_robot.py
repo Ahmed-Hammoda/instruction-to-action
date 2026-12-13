@@ -87,18 +87,19 @@ class Robot:
     # ------------------------------------------------------------------ commands from the window
     def read_commands(self) -> None:
         for line in sys.stdin.buffer:
-            try:
+            try:                                      # a bad message must never stop the listening
                 c = json.loads(line)
-            except ValueError:
-                continue
-            if c["cmd"] == "stop":
-                self.stop_flag.set()
-            elif c["cmd"] == "camera":
-                self.cam = c["name"]
-                if not self.busy_now:
-                    self.jobs.put(("refresh",))
-            else:
-                self.jobs.put((c["cmd"], *c.get("args", [])))
+                args = c.get("args", [])
+                if c["cmd"] == "stop":
+                    self.stop_flag.set()
+                elif c["cmd"] == "camera":
+                    self.cam = args[0]                # the window sends {"cmd": "camera", "args": [name]}
+                    if not self.busy_now:
+                        self.jobs.put(("refresh",))
+                else:
+                    self.jobs.put((c["cmd"], *args))
+            except Exception as e:                    # noqa: BLE001
+                print(f"[app_robot] ignored command {line!r}: {e}", file=sys.stderr, flush=True)
         os._exit(0)                                   # the window was closed
 
     def serve(self) -> None:
@@ -146,6 +147,10 @@ class Robot:
             for t, n in enumerate(self.names[s]):
                 self.where.setdefault(n.strip().lower(), []).append((s, t))
         self.allowed = [k for k, t in enumerate(self.matcher.texts[:, 0]) if str(t).strip().lower() in self.where]
+        self.trained = {str(t).strip().lower() for t in self.matcher.texts[:, 0]}   # instructions with demos
+        self.rooms = self.make_rooms()
+        self.room_of = {st: r["id"] for r in self.rooms for st in r["tasks"]}
+        self.event("rooms", rooms=[[r["id"], r["name"], len(r["commands"])] for r in self.rooms])
 
         self.say("Building the kitchen ...", "info")
         self.sim = LiberoSim(flip=cfg["eval"]["flip_sim_images"])
@@ -160,22 +165,76 @@ class Robot:
         self.picture_now()
         self.policy.act([self.hist], [self.instruction])            # warm-up: the first command is not slower
         self.scene_changed()
-        self.say("Ready. Type a command below, or click one of the examples on the left. Typos and your own "
-                 "wording are fine: I'll tell you what I understood.")
-        self.event("ready")
+        self.say(f"Ready. {len(self.trained)} commands in {len(self.rooms)} rooms. Pick a room on the left, click a "
+                 "command or type your own: typos and your own wording are fine, I'll tell you what I understood.")
         self.busy(False)
+        self.event("ready")
+
+    def make_rooms(self) -> list[dict]:
+        """Group the 130 simulator tasks by the room (scene) they are played in."""
+        rooms = [{"id": "goal", "name": "Main kitchen", "tasks": [("libero_goal", t) for t in range(10)]},
+                 {"id": "spatial", "name": "Bowl table", "tasks": [("libero_spatial", t) for t in range(10)]},
+                 {"id": "object", "name": "Grocery corner", "tasks": [("libero_object", t) for t in range(10)]}]
+        scenes: dict[str, list] = {}
+        for s in ("libero_90", "libero_10"):
+            for t in range(self.bench[s].n_tasks):
+                a, b = self.bench[s].get_task(t).name.split("_SCENE", 1)
+                scenes.setdefault(f"{a}_SCENE{b.split('_')[0]}", []).append((s, t))
+        kind = {"KITCHEN": (0, "Kitchen"), "LIVING_ROOM": (1, "Living room"), "STUDY": (2, "Study")}
+        for key in sorted(scenes, key=lambda k: (kind[k.split("_SCENE")[0]][0], int(k.split("_SCENE")[1]))):
+            k, n = key.split("_SCENE")
+            rooms.append({"id": key, "name": f"{kind[k][1]} {n}", "tasks": scenes[key]})
+        for r in rooms:
+            seen: list[str] = []
+            for s, t in r["tasks"]:
+                if self.names[s][t] not in seen:
+                    seen.append(self.names[s][t])
+            r["commands"] = seen
+        return rooms
+
+    def room(self) -> dict:
+        rid = self.room_of[(self.suite, self.task)]
+        return next(r for r in self.rooms if r["id"] == rid)
+
+    def caption(self) -> str:
+        return f"{self.room()['name']} · {SUITE_NAMES[self.suite]} task {self.task} · start position {self.init % 50}"
 
     def scene_changed(self) -> None:
-        self.event("scene", text=f"{SUITE_NAMES[self.suite]} · task {self.task} · start position {self.init % 50}")
-        here = [self.names[self.suite][t] for t in range(len(self.names[self.suite]))
-                if t == self.task or self.same_scene(self.suite, t)]
-        self.event("examples", items=here[:5])
+        r = self.room()
+        self.event("scene", text=self.caption())
+        self.event("room", id=r["id"], name=r["name"],
+                   commands=[[c, c.strip().lower() in self.trained] for c in r["commands"]])
 
     # ------------------------------------------------------------------ jobs
     def do_refresh(self) -> None:
         self.picture_now()
 
-    def do_command(self, text: str, keep: bool) -> None:
+    def do_room(self, rid: str) -> None:
+        r = next(x for x in self.rooms if x["id"] == rid)
+        if self.room_of[(self.suite, self.task)] == rid:
+            return
+        self.event("overlay", text=f"Moving to the {r['name'].lower()} ...")
+        self.suite, self.task = r["tasks"][0]
+        self.sim.load(self.suite, self.task)
+        self.hist, self.since_reset = self.sim.reset(self.init), 0
+        self.picture_now()
+        self.scene_changed()
+        self.say(f"Now in the {r['name'].lower()}: {len(r['commands'])} command"
+                 f"{'s' if len(r['commands']) > 1 else ''} here. Click one on the left, or type it.", "info")
+
+    def do_command(self, text: str, keep: bool, exact: bool = False) -> None:
+        if exact:                                   # "Exact words": no auto-correct, the model gets the sentence as typed
+            instr = " ".join(text.strip().lower().split())
+            self.say(f'Exact words, no auto-correct: "{instr}"', "robot")
+            if instr in self.where:
+                self.say("This sentence is a LIBERO task " + ("that was NEVER in the training data (no demos)."
+                         if instr not in self.trained else "(trained)."), "info")
+                self.run_task(instr, keep)
+            else:
+                self.say("Not a LIBERO task, so there is no automatic success test: the robot tries it in this scene. "
+                         "Watch and judge yourself (Stop ends it).", "info")
+                self.run_free(instr, keep)
+            return
         r = self.matcher.match(text, self.allowed)
         if not r["known"]:
             self.say(f"Sorry, I can't do that: it isn't one of the tasks I know.\n"
@@ -186,20 +245,9 @@ class Robot:
         self.say(f'I understood: "{instr}"', "robot")
         self.say(f"confidence {r['score']:.2f}" + (f' · after spelling fix: "{r["corrected"]}"' if fixed else ""),
                  "info")
+        self.run_task(instr, keep)
 
-        suite, task = self.pick_place(self.where[instr.strip().lower()])
-        if (suite, task) != (self.suite, self.task):
-            if suite == self.suite and self.same_scene(suite, task):
-                self.sim.set_goal(suite, task)                    # same kitchen: only the success test changes
-                self.suite, self.task = suite, task
-            else:
-                self.say(f"This task is in another scene ({SUITE_NAMES[suite]}); building it ...", "info")
-                self.sim.load(suite, task)
-                self.suite, self.task, keep = suite, task, False
-                self.scene_changed()
-        self.instruction = instr
-        self.event("task", text=instr)
-        limit = self.max_steps.get(suite, 300)
+    def start_position(self, keep: bool, limit: int) -> None:
         if keep and self.since_reset + limit <= HORIZON:
             self.hist = self.sim.observe_now()
         else:
@@ -207,7 +255,46 @@ class Robot:
                 self.say("The simulator needs a reset now (1000-step limit): starting from a fresh position.", "info")
             self.hist, self.since_reset = self.sim.reset(self.init), 0
         self.picture_now()
-        self.event("scene", text=f"{SUITE_NAMES[self.suite]} · task {self.task} · start position {self.init % 50}")
+        self.event("scene", text=self.caption())
+
+    def run_free(self, instr: str, keep: bool) -> None:
+        """A sentence that is no LIBERO task: run it in the current scene, with LIBERO's success test switched off."""
+        self.instruction = instr
+        self.event("task", text=instr)
+        limit = self.max_steps.get(self.suite, 300)
+        self.start_position(keep, limit)
+        env = self.sim.env.env
+        env._check_success = lambda: False              # the episode only ends by the time limit or Stop
+        try:
+            self.execute(limit, judge=True)
+        finally:
+            del env._check_success
+
+    def run_task(self, instr: str, keep: bool) -> None:
+        suite, task = self.pick_place(self.where[instr.strip().lower()])
+        if (suite, task) != (self.suite, self.task):
+            if suite == self.suite and self.same_scene(suite, task):
+                # same room: only the success test changes. In the main kitchen the objects also stay where they are
+                # (swap test, EXPERIMENTS.md: command B from task A's start = 95.6 %); in the other rooms each task
+                # needs its own start (e.g. a drawer that must be open, or the bowl that must be on the cookie box)
+                self.sim.set_goal(suite, task, use_its_starts=suite != "libero_goal")
+                self.suite, self.task = suite, task
+            else:
+                rid = self.room_of[(suite, task)]
+                name = next(r["name"] for r in self.rooms if r["id"] == rid)
+                if rid == self.room_of[(self.suite, self.task)]:      # same room, other objects (grocery corner)
+                    self.say(f"Setting up the {name.lower()} for this command (it uses other objects).", "info")
+                    self.event("overlay", text="Setting up the objects ...")
+                else:
+                    self.say(f"This command is played in another room: moving to the {name.lower()}.", "info")
+                    self.event("overlay", text=f"Moving to the {name.lower()} ...")
+                self.sim.load(suite, task)
+                self.suite, self.task, keep = suite, task, False
+            self.scene_changed()
+        self.instruction = instr
+        self.event("task", text=instr)
+        limit = self.max_steps.get(suite, 300)
+        self.start_position(keep, limit)
         self.execute(limit)
 
     def pick_place(self, places: list[tuple[str, int]]) -> tuple[str, int]:
@@ -218,15 +305,26 @@ class Robot:
         return places[0]
 
     def same_scene(self, suite: str, task: int) -> bool:
-        """Same suite, every goal object present, and the same simulator state layout (same kitchen)."""
+        """Same suite and EXACTLY the same objects and fixtures as the scene that is built (sim.key). Same number of
+        objects is not enough: the grocery tasks (LIBERO-Object) each have 7 objects but different groceries, and
+        loading one task's start positions into another's scene mixes the groceries up."""
         try:
-            states = self.bench[suite].get_task_init_states(task)
-            return self.sim.can_set_goal(suite, task) and \
-                len(states[0]) == len(self.sim.env.env.sim.get_state().flatten())
+            if suite != self.sim.key[0]:
+                return False
+            a, b = self.parsed(*self.sim.key), self.parsed(suite, task)
+            return a["objects"] == b["objects"] and a["fixtures"] == b["fixtures"] and \
+                self.sim.can_set_goal(suite, task)
         except Exception:                                            # noqa: BLE001
             return False
 
-    def execute(self, limit: int) -> None:
+    def parsed(self, suite: str, task: int) -> dict:
+        if not hasattr(self, "_parsed"):
+            self._parsed = {}
+        if (suite, task) not in self._parsed:
+            self._parsed[(suite, task)] = self.sim._parse(self.sim._task(suite, task)[2])
+        return self._parsed[(suite, task)]
+
+    def execute(self, limit: int, judge: bool = False) -> None:
         steps, t0 = 0, time.time()
         dt = 1.0 / (CONTROL_HZ * self.args.speed)
         tick = {"t": time.time()}
@@ -249,6 +347,9 @@ class Robot:
         self.since_reset += steps
         if self.stop_flag.is_set():
             self.say("Stopped.", "info")
+        elif judge:
+            self.say(f"Finished ({steps / CONTROL_HZ:.0f} s). No automatic success test for this command: "
+                     "did it do it?", "robot")
         else:
             self.say(f"Failed ✘  (time limit {limit / CONTROL_HZ:.0f} s). Try again, or press New start.", "fail")
 
@@ -257,7 +358,7 @@ class Robot:
             self.init += 1
         self.hist, self.since_reset = self.sim.reset(self.init), 0
         self.picture_now()
-        self.event("scene", text=f"{SUITE_NAMES[self.suite]} · task {self.task} · start position {self.init % 50}")
+        self.event("scene", text=self.caption())
         self.say(f"Scene reset (start position {self.init % 50}).", "info")
 
 

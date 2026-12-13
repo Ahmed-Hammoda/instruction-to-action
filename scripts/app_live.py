@@ -144,7 +144,7 @@ class App:
         sc = self.scale
         self.side_w = int(330 * sc)
         self.S = max(360, min(760, sh - int(325 * sc), sw - self.side_w - int(520 * sc)))   # the big picture
-        self.W = min(int(210 * sc), self.S // 2)                                             # the wrist picture
+        self.W = min(int(180 * sc), self.S // 2)                                             # the wrist picture
         if sys.platform == "win32":
             root.state("zoomed")
         else:
@@ -184,10 +184,14 @@ class App:
                               relief="flat", bd=0, highlightthickness=0)
         self.entry.pack(side="left", fill="x", expand=True, padx=(16, 8), ipady=int(10 * sc))
         self.entry.bind("<Return>", lambda e: self.send())
-        self.placeholder = "Type a command for the robot, e.g. “put the bowl on the plate”, and press Enter"
+        self.placeholder = "Type a command for the robot (any wording), e.g. “put the bowl on the plate”, and press Enter"
         self.entry.bind("<FocusIn>", lambda e: self._ph(False))
         self.entry.bind("<FocusOut>", lambda e: self._ph(True))
         self._ph(True)
+        self.exact = tk.BooleanVar(value=False)
+        tk.Checkbutton(bar, text="Exact words (no auto-correct)", variable=self.exact, bg=C["panel"], fg=C["muted"],
+                       selectcolor=C["card"], activebackground=C["panel"], activeforeground=C["text"],
+                       font=(FONT, 10), bd=0, highlightthickness=0).pack(side="left", padx=8)
         self.keep = tk.BooleanVar(value=False)
         tk.Checkbutton(bar, text="Continue from here", variable=self.keep, bg=C["panel"], fg=C["muted"],
                        selectcolor=C["card"], activebackground=C["panel"], activeforeground=C["text"],
@@ -203,14 +207,29 @@ class App:
         body = tk.Frame(r, bg=C["bg"])
         body.pack(fill="both", expand=True, padx=pad * 2)
 
-        # left column: wrist camera, current task, session, examples
+        # left column: room, its commands, current task
         side = tk.Frame(body, bg=C["bg"], width=self.side_w)
         side.pack(side="left", fill="y", padx=(0, pad))
         side.pack_propagate(False)
-        c, inner = card(side, "Wrist camera")
+        c, inner = card(side, "Room")
         c.pack(fill="x")
-        self.wrist = tk.Label(inner, bg="black", width=self.W, height=self.W)
-        self.wrist.pack()
+        self.room_var = tk.StringVar(value="Loading ...")
+        self.room_menu = tk.OptionMenu(inner, self.room_var, "Loading ...")
+        self.room_menu.configure(bg=C["card"], fg=C["text"], activebackground=C["line"], activeforeground=C["text"],
+                                 font=(FONT, 13, "bold"), relief="flat", bd=0, highlightthickness=0, anchor="w",
+                                 indicatoron=True, padx=10, pady=6, cursor="hand2")
+        self.room_menu["menu"].configure(bg=C["card"], fg=C["text"], activebackground=C["accent2"],
+                                         activeforeground="white", font=(FONT, 11), bd=0)
+        self.room_menu.pack(fill="x")
+        self.room_info = tk.Label(inner, text="", bg=C["panel"], fg=C["muted"], font=(FONT, 10), anchor="w",
+                                  justify="left")
+        self.room_info.pack(fill="x", pady=(6, 0))
+        c, inner = card(side, "Commands in this room (click one)")
+        c.pack(fill="both", expand=True, pady=(pad, 0))
+        self.cmds = tk.Text(inner, wrap="word", bg=C["panel"], fg=C["text"], relief="flat", bd=0, font=(FONT, 11),
+                            cursor="arrow", highlightthickness=0, spacing1=3, spacing3=3, state="disabled",
+                            width=1, height=1)
+        self.cmds.pack(fill="both", expand=True)
         c, inner = card(side, "Current task")
         c.pack(fill="x", pady=(pad, 0))
         self.task = tk.Label(inner, text="—", bg=C["panel"], fg=C["text"], font=(FONT, 12, "bold"), anchor="w",
@@ -222,8 +241,6 @@ class App:
         self.session = tk.Label(inner, text="No tasks run yet", bg=C["panel"], fg=C["muted"], font=(FONT, 10),
                                 anchor="w", justify="left")
         self.session.pack(fill="x")
-        c, self.examples = card(side, "Try saying (click)")
-        c.pack(fill="both", expand=True, pady=(pad, 0))
 
         # centre: camera switch, the big picture, scene line
         mid = tk.Frame(body, bg=C["bg"])
@@ -242,9 +259,15 @@ class App:
         self.scene = tk.Label(mid, text="", bg=C["bg"], fg=C["muted"], font=(FONT, 10))
         self.scene.pack(pady=(int(4 * sc), 0))
 
-        # right: the conversation
-        chat_card = tk.Frame(body, bg=C["panel"], highlightthickness=1, highlightbackground=C["line"])
-        chat_card.pack(side="left", fill="both", expand=True, padx=(pad, 0))
+        # right: wrist camera + the conversation
+        right = tk.Frame(body, bg=C["bg"])
+        right.pack(side="left", fill="both", expand=True, padx=(pad, 0))
+        c, inner = card(right, "Wrist camera")
+        c.pack(fill="x")
+        self.wrist = tk.Label(inner, bg="black", width=self.W, height=self.W)
+        self.wrist.pack(anchor="w")
+        chat_card = tk.Frame(right, bg=C["panel"], highlightthickness=1, highlightbackground=C["line"])
+        chat_card.pack(fill="both", expand=True, pady=(pad, 0))
         tk.Label(chat_card, text="CONVERSATION", bg=C["panel"], fg=C["muted"], font=(FONT, 9, "bold"), anchor="w") \
             .pack(fill="x", padx=14, pady=(10, 0))
         self.chat = tk.Text(chat_card, wrap="word", bg=C["panel"], fg=C["text"], relief="flat", bd=0,
@@ -294,7 +317,7 @@ class App:
         else:
             self.status.configure(text="● Working" if on else "● Ready", fg=C["accent"] if on else C["ok"])
 
-    def send(self, text: str | None = None) -> None:
+    def send(self, text: str | None = None, exact: bool | None = None) -> None:
         if text is None:
             text = self.entry.get().strip()
             if text == self.placeholder:
@@ -303,7 +326,7 @@ class App:
             return
         self.entry.delete(0, "end")
         self.say("you", text, "you")
-        self.job("command", text, self.keep.get())
+        self.job("command", text, self.keep.get(), self.exact.get() if exact is None else exact)
 
     def job(self, cmd: str, *args) -> None:
         if not self.busy:
@@ -332,16 +355,64 @@ class App:
             parts.append(f"{s['refuse']} unknown command{'s' if s['refuse'] > 1 else ''} refused")
         self.session.configure(text="Session: " + " · ".join(parts))
 
-    def set_examples(self, items: list[str]) -> None:
-        for w in self.examples.winfo_children():
-            w.destroy()
-        wrap = self.side_w - int(60 * self.scale)
-        for it in items + ["fly to the moon"]:
-            unknown = it == "fly to the moon"
-            b = Button(self.examples, ("✕  " if unknown else "›  ") + it, lambda t=it: self.send(t),
-                       bg=C["panel"], hover=C["card"], fg=C["muted"] if unknown else C["text"], size=10,
-                       padx=6, pady=3, anchor="w", justify="left", wraplength=wrap)
-            b.pack(fill="x")
+    def set_rooms(self, rooms: list) -> None:
+        self.rooms = {f"{name}   ({n} command{'s' if n > 1 else ''})": rid for rid, name, n in rooms}
+        self.room_label = {rid: label for label, rid in self.rooms.items()}
+        menu = self.room_menu["menu"]
+        menu.delete(0, "end")
+        for i, label in enumerate(self.rooms):
+            if i in (3,) or label.startswith(("Living room 1 ", "Study 1 ")):
+                menu.add_separator()
+            menu.add_command(label=label, command=lambda l=label: self.pick_room(l))
+
+    def pick_room(self, label: str) -> None:
+        if self.busy:
+            return
+        self.room_var.set(label)
+        self.job("room", self.rooms[label])
+
+    def set_room(self, e: dict) -> None:
+        self.room_var.set(self.room_label.get(e["id"], e["name"]))
+        n = len(e["commands"])
+        self.room_info.configure(text=f"{n} command{'s' if n > 1 else ''} here · or type your own words")
+        t = self.cmds
+        t.configure(state="normal")
+        t.delete("1.0", "end")
+        items = [(c, ok, False) for c, ok in e["commands"]] + [("fly to the moon", True, True)]
+        if e["id"] == "goal":                      # the untrained task is shown in the first room as well
+            items.insert(-1, ("pick up the butter and put it in the basket", False, False))
+        for i, (c, ok, refuse) in enumerate(items):
+            tag = f"c{i}"
+            mark = "\u2715  " if refuse else ("\u2605  " if not ok else "\u203a  ")
+            note = "   (unknown: refused)" if refuse else ("   (never trained)" if not ok else "")
+            t.insert("end", mark + c, (tag, "refuse" if refuse else ("new" if not ok else "cmd")))
+            t.insert("end", note + "\n", (tag, "note"))
+            t.tag_bind(tag, "<Button-1>", lambda ev, c=c, ok=ok: self.send(c, exact=not ok))
+            t.tag_bind(tag, "<Enter>", lambda ev, tag=tag: (t.tag_configure(tag, background=C["card"]),
+                                                            t.configure(cursor="hand2")))
+            t.tag_bind(tag, "<Leave>", lambda ev, tag=tag: (t.tag_configure(tag, background=""),
+                                                            t.configure(cursor="arrow")))
+        t.tag_configure("cmd", foreground=C["text"])
+        t.tag_configure("new", foreground=C["warn"])
+        t.tag_configure("refuse", foreground=C["muted"])
+        t.tag_configure("note", foreground=C["muted"], font=(FONT, 9))
+        t.configure(state="disabled")
+
+    def show_overlay(self, text: str) -> None:
+        """Darken the current picture and write `text` on it (while a room is being built)."""
+        from PIL import ImageDraw, ImageEnhance, ImageFont
+        base = getattr(self, "last_main", None) or Image.new("RGB", (self.S, self.S), "black")
+        im = ImageEnhance.Brightness(base).enhance(0.35)
+        d = ImageDraw.Draw(im)
+        try:
+            font = ImageFont.truetype("segoeuib.ttf" if sys.platform == "win32" else "DejaVuSans-Bold.ttf",
+                                      int(26 * self.scale))
+        except OSError:
+            font = ImageFont.load_default()
+        w = d.textlength(text, font=font)
+        d.text(((self.S - w) / 2, self.S / 2 - 20 * self.scale), text, fill="white", font=font)
+        self.view_img = ImageTk.PhotoImage(im)
+        self.view.configure(image=self.view_img, text="")
 
     # ------------------------------------------------------------------ messages from the robot program
     def poll(self) -> None:
@@ -365,6 +436,7 @@ class App:
             im = Image.open(io.BytesIO(main))
             if im.size != (self.S, self.S):
                 im = im.resize((self.S, self.S), Image.LANCZOS)
+            self.last_main = im
             self.view_img = ImageTk.PhotoImage(im)
             self.view.configure(image=self.view_img, text="")
         if wrist is not None:
@@ -393,8 +465,12 @@ class App:
         elif k == "task":
             self.task.configure(text=e["text"])
             self.task_state.configure(text="working ...", fg=C["accent"])
-        elif k == "examples":
-            self.set_examples(e["items"])
+        elif k == "rooms":
+            self.set_rooms(e["rooms"])
+        elif k == "room":
+            self.set_room(e)
+        elif k == "overlay":
+            self.show_overlay(e["text"])
         elif k == "cameras":
             for name, label in e["cameras"]:
                 b = Button(self.cam_bar, label, lambda n=name: self.set_camera(n), size=10, padx=12, pady=4)
