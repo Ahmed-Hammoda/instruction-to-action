@@ -60,6 +60,10 @@ def main():
     p.add_argument("--ddim-steps", type=int, default=None, help="diffusion only: override the 10 DDIM steps")
     p.add_argument("--noise-scale", type=float, default=1.0,
                    help="diffusion only: scale of the starting noise (0 = deterministic sampler)")
+    p.add_argument("--execute-steps", type=int, default=None,
+                   help="actions executed from each predicted chunk before looking again (default: eval.execute_steps, 8)")
+    p.add_argument("--first-init", type=int, default=0,
+                   help="first initial state (e.g. 20: states 20.. are never used by the reported results)")
     p.add_argument("--out", default=None)
     args = p.parse_args()
 
@@ -69,12 +73,14 @@ def main():
     names = sim_task_names(args.suite)
     task_ids = args.tasks if args.tasks else list(range(len(names)))
     n_eps = args.episodes_per_task or ev["episodes_per_task"]
+    exec_steps = args.execute_steps or ev["execute_steps"]
+    inits = range(args.first_init, args.first_init + n_eps)
 
     if args.replay:
         demos, demo_states = replay_demos(args.suite, cfg["data"]["repo_id"])
         policy, label = ReplayPolicy(demos, ev["execute_steps"]), "replay"
     else:
-        policy = LearnedPolicy(args.ckpt, cfg["data"]["cache_dir"], seed=args.seed, execute_steps=ev["execute_steps"],
+        policy = LearnedPolicy(args.ckpt, cfg["data"]["cache_dir"], seed=args.seed, execute_steps=exec_steps,
                                inference_steps=args.ddim_steps, noise_scale=args.noise_scale)
         label = Path(args.ckpt).parent.name.replace(f"_{args.suite}", "")
         if Path(args.ckpt).stem not in ("best",):
@@ -83,10 +89,14 @@ def main():
             label += f"_ddim{args.ddim_steps}"
         if args.noise_scale != 1.0:
             label += f"_noise{args.noise_scale:g}"
+        if args.execute_steps:
+            label += f"_exec{args.execute_steps}"
+        if args.first_init:
+            label += f"_init{args.first_init}"
     out = Path(args.out or PROJECT_ROOT / "outputs" / "eval" / f"{label}_{args.suite}")
     episodes = [Episode(args.suite, t, i, names[t],
-                        video=str(out / "videos" / f"task{t}_init{i}") if i < args.videos else None)
-                for t in task_ids for i in range(n_eps)]
+                        video=str(out / "videos" / f"task{t}_init{i}") if i - args.first_init < args.videos else None)
+                for t in task_ids for i in inits]
     print(f"[eval] {label} on {args.suite}: {len(task_ids)} tasks x {n_eps} initial states = {len(episodes)} "
           f"episodes, {args.workers} simulators in parallel", flush=True)
 
@@ -94,10 +104,10 @@ def main():
     tag = "replay" if args.replay else f"{Path(args.ckpt).resolve()}@{os.path.getmtime(args.ckpt):.0f}"
     done = run_episodes(policy, episodes, args.workers, flip=ev["flip_sim_images"],
                         log=lambda s: print(s, flush=True), progress=out / "progress.jsonl",
-                        tag=f"{tag}|{args.seed}|{args.ddim_steps}|{args.noise_scale}")
+                        tag=f"{tag}|{args.seed}|{args.ddim_steps}|{args.noise_scale}" + (f"|{exec_steps}" if args.execute_steps else ""))
     res = summarize(done)
     res.update({"policy": label, "suite": args.suite, "ckpt": args.ckpt, "minutes": (time.time() - t0) / 60,
-                "execute_steps": ev["execute_steps"], "ddim_steps": args.ddim_steps, "noise_scale": args.noise_scale})
+                "execute_steps": exec_steps, "first_init": args.first_init, "ddim_steps": args.ddim_steps, "noise_scale": args.noise_scale})
 
     if args.replay:   # convention check: does the arm follow the demo's recorded end-effector path?
         errs = []
