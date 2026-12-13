@@ -118,6 +118,10 @@ def main():
     p.add_argument("--lang-aug", action="store_true", help="Phase 5: train on the bank's rewordings and typos")
     p.add_argument("--p-orig", type=float, default=0.3, help="with --lang-aug: share of samples that keep the "
                    "original sentence")
+    p.add_argument("--init-from", default=None, help="Step 27: start from this checkpoint's weights (fine-tuning) "
+                   "instead of random weights; the same flags (--lang-tokens) as that model are needed")
+    p.add_argument("--oversample-long", type=int, default=1, help="Step 27: frames of the LIBERO-Long (libero_10) "
+                   "demos appear N times per epoch")
     p.add_argument("--out", default=None)
     args = p.parse_args()
 
@@ -179,17 +183,34 @@ def main():
                             lang_bank=bank, p_orig=p_orig)
     val_ds = ChunkDataset(d["cache_dir"], val_ids, d["obs_history"], d["action_horizon"], train=False,
                           lang_bank=bank)
+    long_eps = set(select_episodes(lowdim, "libero_10"))
+    val_long_ds = None
+    if args.oversample_long > 1:
+        train_ds.oversample(long_eps, args.oversample_long)
+        print(f"[data] LIBERO-Long frames x{args.oversample_long}: epoch = {train_ds.epoch_len()} samples "
+              f"(instead of {len(train_ds)})", flush=True)
+    val_long_ids = [e for e in val_ids if e in long_eps]
+    if (args.init_from or args.oversample_long > 1) and val_long_ids:   # watch Long separately (held-out demos)
+        val_long_ds = ChunkDataset(d["cache_dir"], val_long_ids, d["obs_history"], d["action_horizon"],
+                                   train=False, lang_bank=bank)
     print(f"[data] {args.suite}{' OVERFIT' if args.overfit else ''}: {len(train_ids)} train episodes "
           f"({len(train_ds)} samples), {len(val_ids)} val episodes ({len(val_ds)} samples)", flush=True)
 
     policy = build_policy(args.policy, cfg)
     model = policy.model.to(device)
+    if args.init_from:
+        init = torch.load(args.init_from, map_location=device, weights_only=False)
+        assert bool(init["cfg"]["model"].get("lang_tokens", False)) == bool(cfg["model"].get("lang_tokens", False)), \
+            "--init-from: use the same --lang-tokens setting as the starting model"
+        model.load_state_dict(init["model"])
+        print(f"[init] fine-tuning from {args.init_from} (epoch {init.get('epoch')}, val L1 {init.get('val_l1')})",
+              flush=True)
     n_params = sum(q.numel() for q in model.parameters())
-    print(f"[model] {args.policy}: {n_params / 1e6:.2f} M parameters (trained from scratch) | "
+    print(f"[model] {args.policy}: {n_params / 1e6:.2f} M parameters ({'fine-tuned' if args.init_from else 'trained from scratch'}) | "
           f"epochs {epochs}, batch {bs}, lr {lr}, wd {wd}, EMA {tc['ema_decay']}", flush=True)
     ema = EMA(model, tc["ema_decay"])
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=wd)
-    total = epochs * math.ceil(len(train_ds) / bs)
+    total = epochs * math.ceil(train_ds.epoch_len() / bs)
     sched = warmup_cosine(opt, min(args.warmup_steps, total // 10 + 1), total)
 
     def ckpt(path, **info):
@@ -198,6 +219,14 @@ def main():
 
     gen = torch.Generator().manual_seed(cfg["seed"])
     history, best, best_epoch, t0 = [], float("inf"), 0, time.time()
+    if args.init_from:   # epoch 0 = the starting model: the reference for "did fine-tuning make it worse?"
+        m0 = sampled_metrics(policy, ema.model, val_ds, device)
+        row0 = {"epoch": 0, "val_l1": m0["l1_norm"], "val_grip_acc": m0["grip_acc"], "time_min": 0.0}
+        if val_long_ds is not None:
+            row0["val_l1_long"] = sampled_metrics(policy, ema.model, val_long_ds, device)["l1_norm"]
+        history.append(row0)
+        print(f"[epoch    0] starting model | val L1 {m0['l1_norm']:.4f} | grip acc {m0['grip_acc']:.3f}"
+              + (f" | Long val L1 {row0['val_l1_long']:.4f}" if "val_l1_long" in row0 else ""), flush=True)
     for epoch in range(1, epochs + 1):
         model.train()
         tot, n = 0.0, 0
@@ -217,6 +246,8 @@ def main():
                "val_loss": val_loss(policy, ema.model, val_ds, 1024, device),
                "val_l1": m["l1_norm"], "val_l1_exec": m["l1_exec"], "val_grip_acc": m["grip_acc"],
                "lr": sched.get_last_lr()[0], "time_min": (time.time() - t0) / 60}
+        if val_long_ds is not None:
+            row["val_l1_long"] = sampled_metrics(policy, ema.model, val_long_ds, device)["l1_norm"]
         history.append(row)
         improved = m["l1_norm"] < best
         if improved:
@@ -224,7 +255,9 @@ def main():
             ckpt(out / "best.pt", epoch=epoch, val_l1=best)
         (out / "history.json").write_text(json.dumps(history, indent=1))
         print(f"[epoch {epoch:4d}] train loss {row['train_loss']:.4f} | val loss {row['val_loss']:.4f} "
-              f"| val L1 {row['val_l1']:.4f} | grip acc {row['val_grip_acc']:.3f} | {row['time_min']:.1f} min"
+              f"| val L1 {row['val_l1']:.4f} | grip acc {row['val_grip_acc']:.3f}"
+              + (f" | Long val L1 {row['val_l1_long']:.4f}" if "val_l1_long" in row else "")
+              + f" | {row['time_min']:.1f} min"
               + ("  *best" if improved else ""), flush=True)
         if patience and epoch - best_epoch >= patience:
             print(f"[stop] no better val L1 for {patience} epochs", flush=True)
@@ -235,6 +268,7 @@ def main():
     ema.model.load_state_dict(best_ckpt["model"])
     results = {
         "policy": args.policy, "suite": args.suite, "overfit": args.overfit,
+        "init_from": args.init_from, "oversample_long": args.oversample_long,
         "n_train_episodes": len(train_ids), "n_val_episodes": len(val_ids), "n_params": n_params,
         "best_epoch": best_epoch, "epochs_run": epoch, "train_minutes": (time.time() - t0) / 60,
         "models": {
