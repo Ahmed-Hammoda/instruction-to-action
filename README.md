@@ -254,7 +254,12 @@ is complete at whichever phase it stops.
 - [x] 26 · Tests: original 40 tasks **87.1 %** (best), LIBERO-90 **90.3 %**, unseen butter task 11/20; with auto-correct: typos 84.8 %, hard rewordings 81.2 %, Phase 2 rewordings 90.0 % (`scripts/18_phase5_report.py`)
 - [x] 27 · Closing the gap on Long (decided on unused start states 20–39): replanning every 4 actions −10 points; fine-tuning with Long ×3 +2 (noise) → Phase 5 model stays final. The moka-pot task fails because of LIBERO-90 interference, not training time
 
-**Phase 6 · Extra upgrades (optional, bigger GPU)**
+**Phase 6 · Composition (new combinations of known objects and places)**
+- [x] 28 · Composition test (`scripts/19_compose_test.py`, 7 new kitchen commands): final model **2 % on new object→place combinations**; in 63 of 118 failures it did a trained task with the same object instead
+- [x] 29 · Demos cut into skills (`scripts/20_skill_segments.py`): 4191/5652 demos → 8724 pieces, 39 pick + 25 place skills; "place it on the plate" seen with 18 objects, "on the stove" with 4
+- [ ] 30 · Train with full + skill sentences (`scripts/run_step30.sh`, `--skills`: 177-row bank, skill pieces masked at their end); run new commands as 2 skills (switch after grasp + 3 cm lift); re-test (`scripts/run_step30_eval.sh`) — training
+
+**Extra upgrades (optional, bigger GPU)**
 - [ ] 28 · Fine-tuned DINOv2 with live augmentation
 - [ ] 29 · Image patch tokens
 - [ ] 30 · SmolVLA as a pretrained reference
