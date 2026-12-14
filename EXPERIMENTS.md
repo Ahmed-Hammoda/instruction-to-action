@@ -998,3 +998,49 @@ on top of the cabinet instead).
   object) sends the bottle to the cabinet top (363 training pieces) in 14/20; stove and plate never work with the
   cheese / bottle; cheese → stove still ends in the bowl (18/20). Part of the cabinet-top success may be this bias.
 - Drawers (not pick-and-place) unchanged.
+
+**Report set (start positions 0–19), epoch-8 skill model** (Step 28 = final Phase 5 model, whole sentence, same starts):
+
+| New command | Step 28 (Phase 5) | Skill model, whole sentence | **Skill model, 2 skills** | Picked + lifted (2 skills) |
+|---|---|---|---|---|
+| put the cream cheese on top of the cabinet | 2/20 | 4/20 | **12/20** | 20/20 |
+| put the wine bottle on the plate | 0/20 | 0/20 | **5/20** | 20/20 |
+| put the wine bottle on the stove | 0/20 | 0/20 | 0/20 | 20/20 |
+| put the cream cheese on the plate | 0/20 | 0/20 | 0/20 | 20/20 |
+| put the cream cheese on the stove | 0/20 | 0/20 | 0/20 (16 in the bowl) | 20/20 |
+| **New object → place combinations** | **2/100 (2 %)** | **4/100 (4 %)** | **17/100 (17 %)** | **100/100** |
+| open the top drawer of the cabinet (whole sentence in all) | 20/20 | 18/20 | 18/20 | — |
+| open the bottom drawer of the cabinet (whole sentence in all) | 0/20 | 0/20 | 0/20 | — |
+| **All 7 commands** | 22/140 (15.7 %) | 22/140 (15.7 %) | **35/140 (25.0 %)** | |
+| Failed but did a trained task instead | 63 | 44 | 39 | |
+
+Controls on starts 0–19 (trained tasks run as 2 skills; Phase 5 whole sentence in brackets): bowl → stove 19/20
+(95 %), cream cheese → bowl 14/20 (100 %), wine bottle → rack **1/20** (90 %); all 60 picked + lifted.
+
+**Findings (report set).** Confirms the decision set: composition 2 % → **17 %** (decision set 22 %), the gain comes
+mainly from running the command as two skills (whole sentence only 4 %). Picking is solved (160/160 incl. controls).
+The place skill is the bottleneck: it works for the cabinet top and partly the plate, never for the stove with a new
+object, and "place it on the rack" fails even for the trained bottle (1/20) → place skills seen with few objects are
+weak / pulled towards frequent places.
+Logs: `outputs/step30_eval_run.log`; results `outputs/eval/compose_regression_skills_all90_ep8{,_skills}/`.
+
+### Step 32 — do the old tasks still work? (epoch-8 skill model, starts 0–19, whole sentences)
+
+| Suite | Phase 5 final model | Skill model (epoch 8) | Change |
+|---|---|---|---|
+| LIBERO-Spatial | 90.0 % | 77.5 % | −12.5 |
+| LIBERO-Object | 97.5 % | 95.5 % | −2.0 |
+| LIBERO-Goal | 94.0 % | 89.0 % | −5.0 |
+| LIBERO-Long | 67.0 % | 58.5 % | −8.5 |
+| **Mean, original 40 tasks** | **87.1 %** | **80.1 %** | **−7.0** |
+| **LIBERO-90 (1800 episodes)** | **90.3 %** | **86.6 %** | **−3.7** |
+
+Results: `outputs/eval/regression_skills_all90_ep8_<suite>/`, logs `outputs/step30_eval_<suite>.log`.
+Largest drops: Spatial "bowl in the top drawer" 90 → 60 %, "bowl on the stove" 100 → 70 %; Goal "push the plate"
+95 → 75 %, "cream cheese in the bowl" 100 → 75 %.
+
+**Decision.** The skill model loses 7 points on the original 40 tasks and 3.7 on LIBERO-90, so the **Phase 5 model
+stays the final model**; the skill model is reported as the composition experiment (2 % → 17 % on new combinations).
+**Caveat:** the skill model was stopped at epoch 8 by a Windows restart (Phase 5's best was epoch 18, and its val L1
+was the same as Phase 5's at epoch 8), so part of the drop may be unfinished training rather than the skill data. A
+full 28-epoch run would separate the two (not run).
