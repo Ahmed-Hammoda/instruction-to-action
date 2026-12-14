@@ -25,6 +25,13 @@ lang.npz. Training picks, per sample, the original sentence with probability `p_
 / typo variant; validation always uses the original. The obs dict then also holds
     "lang_tokens": (L, 512) CLIP word-piece states, "lang_mask": (L,) True = real word piece.
 
+Phase 6, Step 30 (`skills`, see ita/data/skills.py): every pick-and-place demo ALSO appears cut into skill pieces
+("pick up the bowl" frames start..lift, "place it on the stove" frames lift..release+8). A sample is then a triple
+(frame, sentence row, end): the normal samples use the task's sentence and the episode end; a skill sample uses the
+skill sentence's row of the bank (rows after the 113 tasks) and the piece end. Future actions past `end` are padded and
+masked exactly like past the episode end, so a skill sentence is only trained on its own piece. The observation history
+may reach back before the piece (it is real history of the same demo).
+
 All episodes are held in memory as flat tensors (LIBERO-Goal: ~53k frames, ~330 MB), so a whole batch
 is gathered with a few index operations (`ChunkDataset.batch`) instead of one Python call per sample.
 """
@@ -71,7 +78,8 @@ def split_episodes(episode_ids: list[int], task_of: dict[int, int], val_fraction
 
 class ChunkDataset(Dataset):
     def __init__(self, cache_dir: str, episode_ids: list[int], obs_history: int = 2,
-                 action_horizon: int = 16, train: bool = True, lang_bank: dict | None = None, p_orig: float = 0.3):
+                 action_horizon: int = 16, train: bool = True, lang_bank: dict | None = None, p_orig: float = 0.3,
+                 skills: list[dict] | None = None, skill_rows: dict[str, int] | None = None, full: bool = True):
         cache = Path(os.path.expanduser(str(cache_dir)))
         self.obs_history, self.horizon, self.train = obs_history, action_horizon, train
         self.bank, self.p_orig = lang_bank, p_orig                     # shared between train and val datasets
@@ -79,10 +87,11 @@ class ChunkDataset(Dataset):
         self.lang_table = torch.from_numpy(np.load(cache / "lang.npz")["emb"]).float()     # (40, 512)
 
         scene, wrist, state, action, task, ep_of, start, end = [], [], [], [], [], [], [], []
-        n = 0
+        n, first = 0, {}                                                  # episode -> its first global frame
         for ep in episode_ids:
             d = load_episode(cache, ep)
             T = len(d["action"])
+            first[int(ep)] = n
             scene.append(d["scene"]); wrist.append(d["wrist"])
             state.append(d["state"]); action.append(d["action"])
             task.append(np.full(T, int(d["task_index"]))); ep_of.append(np.full(T, ep))
@@ -101,17 +110,35 @@ class ChunkDataset(Dataset):
         self.start = torch.from_numpy(np.concatenate(start))
         self.end = torch.from_numpy(np.concatenate(end))
 
+        # Samples (frame, sentence row, end). full: every frame with its task's sentence (indices 0..N-1 = frames).
+        n_frames = len(self.action)
+        idx, row, stop = ([torch.arange(n_frames)], [self.task.clone()], [self.end.clone()]) if full else ([], [], [])
+        self.n_skill = 0
+        if skills:
+            assert lang_bank is not None and skill_rows is not None, "skill sentences need the skill bank"
+            for seg in skills:
+                n0 = first.get(int(seg["episode"]))
+                if n0 is None:                                         # episode not in this split
+                    continue
+                L = seg["end"] - seg["start"]
+                idx.append(torch.arange(n0 + seg["start"], n0 + seg["end"]))
+                row.append(torch.full((L,), skill_rows[seg["text"]], dtype=self.task.dtype))
+                stop.append(torch.full((L,), n0 + seg["end"], dtype=self.end.dtype))
+                self.n_skill += L
+        self.s_idx, self.s_row, self.s_end = torch.cat(idx), torch.cat(row), torch.cat(stop)
+
     def __len__(self) -> int:
-        return len(self.action)
+        return len(self.s_idx)
 
     def __getitem__(self, idx: int) -> dict:
         b = self.batch(torch.tensor([idx]))
         return {k: ({kk: vv[0] for kk, vv in v.items()} if isinstance(v, dict) else v[0]) for k, v in b.items()}
 
     def batch(self, idx: torch.Tensor, generator: torch.Generator | None = None) -> dict:
-        """Gather a batch of samples by global frame index (B,) -> dict of batched tensors."""
-        idx = torch.as_tensor(idx, dtype=torch.long)
-        B, start, end = len(idx), self.start[idx], self.end[idx]
+        """Gather a batch by sample index (B,) -> dict of batched tensors. With full=True, sample i < N is frame i."""
+        sample = torch.as_tensor(idx, dtype=torch.long)
+        idx, row, end = self.s_idx[sample], self.s_row[sample], self.s_end[sample]   # frame, sentence row, end
+        B, start = len(idx), self.start[idx]
         # History frames t-T_o+1 .. t, clamped to the episode start (pad left by repeating frame 0).
         back = torch.arange(self.obs_history - 1, -1, -1)
         hist = torch.maximum(idx[:, None] - back[None], start[:, None])                # (B, T_o)
@@ -130,10 +157,11 @@ class ChunkDataset(Dataset):
             "img_scene": self.scene[hist, vs].float(),              # (B, T_o, 384)
             "img_wrist": self.wrist[hist, vw].float(),
             "state": self.state[hist],                              # (B, T_o, 8)
-            "lang": self.lang_table[self.task[idx]],                # (B, 512)
         }
-        if self.bank is not None:                                   # Phase 5: a variant of the sentence, word by word
-            task = self.task[idx]
+        if self.bank is None:
+            obs["lang"] = self.lang_table[self.task[idx]]           # (B, 512)
+        else:                                   # Phase 5: a variant of the sentence, word by word
+            task = row                                              # task sentence or skill sentence
             if self.train:
                 V = self.bank["pooled"].shape[1]
                 v = torch.randint(1, V, (B,), generator=generator)
@@ -149,6 +177,7 @@ class ChunkDataset(Dataset):
             "action_mask": mask,                                    # (B, H)
             "prev_action": prev,                                    # (B, 7) a_{t-1}; only for a reference baseline
             "task_index": self.task[idx],
+            "lang_row": row,
             "episode_index": self.ep_of[idx],
             "frame_index": idx - start,
         }
@@ -156,7 +185,7 @@ class ChunkDataset(Dataset):
     def oversample(self, episodes: set[int], factor: int) -> None:
         """Training only: the frames of `episodes` appear `factor` times per epoch (e.g. the Long tasks, which are
         10 of 129 tasks), every other frame once. factor 1 = normal."""
-        mask = torch.tensor([int(e) in episodes for e in self.ep_of.tolist()])
+        mask = torch.tensor([int(e) in episodes for e in self.ep_of[self.s_idx].tolist()])
         self.extra = mask.nonzero().flatten().repeat(max(factor, 1) - 1)
 
     def epoch_len(self) -> int:

@@ -875,3 +875,126 @@ again after a crash, restart or sleep, the same command restores the finished ep
 skips finished parts; if training is interrupted after epoch 20 (validation flat since epoch 18) it keeps the best
 checkpoint instead of training again.
 
+
+## 11. Phase 6 — Composition: new combinations of known objects and places (Step 28 →)
+
+### Step 28 — composition test, baseline = the final Phase 5 model (13 Dec)
+
+**Question.** Can the model do commands it never trained on when every piece is known? All 7 commands are in the
+LIBERO-Goal kitchen; every object and every place occurs in training, but never in this combination, so no LIBERO
+task has these goals. Success tests written as BDDL predicates (`LiberoSim.set_custom_goal`, checked to be false at
+the start). The model gets the exact sentence (no auto-correct, which would map it to a known task). Scene + start
+positions of a trained task with the same object. Also recorded: which of the 10 TRAINED kitchen goals were reached
+("did an old task instead", `watch`). Script `scripts/19_compose_test.py`, start positions 0–19 (report set), 140
+episodes, 11.5 min. Model checksum verified unchanged (`outputs/backups/2026-12-13_before_step28/`).
+
+| New command | Seen in training | Success | Failed but did a trained task instead |
+|---|---|---|---|
+| put the wine bottle on the stove | bottle → cabinet top / rack; stove ← bowl | 0/20 | 8 (bottle on the rack) |
+| put the cream cheese on the plate | cheese → bowl; plate ← bowl | 0/20 | 3 (cheese in the bowl) |
+| put the cream cheese on the stove | cheese → bowl; stove ← bowl | 0/20 | 19 (cheese in the bowl) |
+| put the cream cheese on top of the cabinet | cheese → bowl; cabinet top ← bowl, bottle | 2/20 | 0 |
+| put the wine bottle on the plate | bottle → rack / cabinet top; plate ← bowl | 0/20 | 13 (11 rack, 3 cabinet top) |
+| open the top drawer of the cabinet | first half of "open the top drawer and put the bowl inside" | 20/20 | 0 |
+| open the bottom drawer of the cabinet | middle drawer here; "bottom drawer" only in a LIBERO-90 kitchen | 0/20 | 20 (opened the MIDDLE drawer) |
+| **All** | | **22/140 (15.7 %)** | **63** |
+
+**Findings.**
+- True new object → place combinations: **2/100 = 2 %**. The model does not compose.
+- In 63 of the 118 failures it **did a trained task with the same object instead** (cheese in the bowl, bottle on the
+  rack, the middle drawer): the object word selects a memorised behaviour; the place word is largely ignored.
+- "open the bottom drawer" → opened the middle drawer 20/20: in this kitchen the model maps "open … drawer of the
+  cabinet" to its one trained drawer motion, although "bottom drawer" is a trained phrase in another kitchen.
+- "open the top drawer" 20/20 is not real composition: it is the first half of a trained task.
+- Videos (2 per command): `outputs/eval/compose_regression_lang_all90/videos/`.
+
+**Next (plan):** Step 29 relabel demos into skills ("pick up X" / "place it on Y", cut at gripper events) → Step 30
+train (full + skill sentences, overfitting guards, new folder) → Step 31 run new commands as 2 skills → Step 32
+re-run this test (decide on starts 20–39, report on 0–19) + check the 40 tasks / LIBERO-90 do not drop.
+
+### Step 29 — demos cut into skills (13 Dec; no new data, no training)
+
+`scripts/20_skill_segments.py` cuts every pick-and-place demo at the gripper events: **pick** = start (or end of the
+previous place) → grasp + lift (eef 3 cm higher, ≤ 25 frames); **place** = lift → release + 8 frames (last place: to
+the end). Labels from the sentence: "pick up X" | "place it <where>" ("it", so one place skill is shared by every
+object). A demo is used only if its number of grasps equals the number of (object, place) pairs in its sentence.
+Output: `<cache_dir>/skills.json` (+ copy in `outputs/skills/`), the cache episodes are not changed.
+
+| | |
+|---|---|
+| Demos cut | **4191 / 5652 (74 %)** → 8724 skill pieces |
+| Skipped: not pick-and-place (open / close / turn on / push / "… and close it", "both moka pots") | 1232 demos (keep only their full sentence) |
+| Skipped: grasp count ≠ sentence (re-grasps) | 229 demos |
+| Pick skills / place skills | 39 / 25 |
+| Place skills seen with ≥ 2 different objects | **13 of 25** |
+
+Variety of the place skills used by the composition test: on the plate 18 objects, in the basket 11, in the tray 8,
+on top of the cabinet 6 (incl. the wine bottle), on the stove 4 (bowl, frying pan, moka pots), in the bowl 1, on the
+rack 1. Check: 20 videos with the skill label drawn on every frame (`outputs/skills/check_videos/`, LIBERO-40 demos;
+the LIBERO-90 raw videos are no longer on disk) + frames at the cut points (`outputs/skills/cut_check.png`): at the
+pick → place cut the object is grasped and lifted; at place → pick the first object is released.
+
+### Step 30 — training with full sentences + skill sentences (started 14 Dec, 00:00)
+
+Same model (7.84 M), same recipe and the same train/val split as Phase 5, trained from scratch; the only change is
+the data: the 8,724 skill pieces of Step 29 are added as extra samples with their own sentences.
+
+| | Phase 5 (final model) | Step 30 |
+|---|---|---|
+| Sentences | 113 task sentences | 113 task + **64 skill sentences** (39 "pick up X", 25 "place it <where>") |
+| Language bank | `lang_bank.npz` | `lang_bank_skills.npz`: the 113 old rows copied (checked identical) + 64 new rows × 64 rewordings/typos; 0 test sentences leaked |
+| Training samples / epoch | 763,849 | 1,295,770 (531,921 skill samples) |
+| Skill sample | — | same frames as the demo, skill sentence; future actions past the end of the piece masked (like past the episode end) |
+| Validation | 564 held-out demos, full sentences | the same + their skill pieces (58,749 samples), scored separately |
+| Best checkpoint | lowest val L1 | lowest mean of the full-sentence and the skill val L1 (both must stay good) |
+| Schedule | 40 epochs, eval every 2, patience 10 | 28 epochs (each 1.7× longer), eval every 2, patience 8 |
+
+Checks before training: every skill sample has the right frames, sentence row and mask (110 pieces checked); 2-epoch
+smoke test on 80 demos ran. **Test-time switch** ("pick up X" → "place it Y", `ita/eval/rollout.py: advance_plan`):
+gripper closed and hand 3 cm above where it closed (or 24 steps after closing), checked every 8-step chunk. Replayed on
+300 real demos it switches on average 3 steps after the Step 29 cut point, always within one chunk, never missed or
+extra. Tests (`scripts/run_step30_eval.sh`): composition test as skills / as whole sentence (decision set: starts
+20–39, report set: 0–19) + 3 trained kitchen tasks run as skills (controls) + the 4 suites and LIBERO-90 (starts 0–19).
+
+
+**Interrupted:** Windows Update restarted the laptop at 02:29 (14 Dec) during epoch 9. Epochs 2–8 had all improved:
+
+| Epoch | val L1, full sentences | val L1, skill pieces | Phase 5 at the same epoch |
+|---|---|---|---|
+| 2 | 0.1025 | 0.0986 | 0.1049 |
+| 4 | 0.0983 | 0.0957 | 0.0997 |
+| 6 | 0.0968 | 0.0947 | 0.0976 |
+| 8 | 0.0965 | 0.0946 | 0.0966 (its best: 0.0959, epoch 18) |
+
+The epoch-8 checkpoint is kept as `outputs/regression_skills_all90_ep8/` and tested below.
+
+### Step 31 — new commands run as skills (epoch-8 skill model, decision set: start positions 20–39)
+
+Same 7 commands as Step 28, all three models on the SAME start positions 20–39 (`scripts/19_compose_test.py`).
+
+| New command | Phase 5 model, whole sentence | Skill model, whole sentence | **Skill model, 2 skills** |
+|---|---|---|---|
+| put the cream cheese on top of the cabinet | 2/20 | 6/20 | **16/20** |
+| put the wine bottle on the plate | 0/20 | 2/20 | **6/20** |
+| put the wine bottle on the stove | 0/20 | 0/20 | 0/20 |
+| put the cream cheese on the plate | 0/20 | 0/20 | 0/20 |
+| put the cream cheese on the stove | 0/20 | 0/20 | 0/20 |
+| **New object → place combinations** | **2/100 (2 %)** | **8/100 (8 %)** | **22/100 (22 %)** |
+| open the top drawer of the cabinet (whole sentence in all) | 17/20 | 16/20 | 16/20 |
+| open the bottom drawer of the cabinet (whole sentence in all) | 0/20 | 0/20 | 0/20 |
+| **All 7 commands** | 19/140 (13.6 %) | 24/140 (17.1 %) | **38/140 (27.1 %)** |
+| Failed but did a trained task instead | 69 | 45 | 45 |
+| Picked up + lifted the named object (skills mode) | — | — | **100/100** |
+
+Controls (trained kitchen tasks run as 2 skills; Phase 5 whole-sentence rate on starts 0–19 in brackets): bowl → stove
+18/20 (95 %), cream cheese → bowl 17/20 (100 %), wine bottle → rack **5/20** (90 %; 14 of 15 failures put the bottle
+on top of the cabinet instead).
+
+**Findings.**
+- Composition 2 % → 22 %: the skill labels alone give 8 %, running the command as two skills gives 22 %.
+- The pick skill is solved: 100/100 on new commands, 160/160 including the controls — the named object is always
+  grasped; "did an old task instead" falls from 69 to 45 (wine bottle → plate: 16 → 3).
+- The place skill is the bottleneck and is biased towards frequent places: "place it on the rack" (seen with 1
+  object) sends the bottle to the cabinet top (363 training pieces) in 14/20; stove and plate never work with the
+  cheese / bottle; cheese → stove still ends in the bowl (18/20). Part of the cabinet-top success may be this bias.
+- Drawers (not pick-and-place) unchanged.

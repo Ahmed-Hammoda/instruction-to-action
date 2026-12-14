@@ -79,6 +79,16 @@ class LiberoSim:
             self.init_states = states
         self.goal_key = (suite, task_id)
 
+    def set_custom_goal(self, goal_state: list) -> None:
+        """A success test that no LIBERO task has, written as BDDL predicates on the loaded scene, e.g.
+        [["on", "wine_bottle_1", "flat_stove_1_cook_region"]] (composition test, scripts/19_compose_test.py).
+        Scene and start positions stay those of the loaded task."""
+        names = set(self.env.env.object_states_dict)
+        missing = [n for g in goal_state for n in g[1:] if n not in names]
+        assert not missing, f"not in this scene: {missing}"
+        self.env.env.parsed_problem["goal_state"] = [list(g) for g in goal_state]
+        self.goal_key = ("custom", repr(goal_state))
+
     def goal_of(self, suite: str, task_id: int) -> list:
         return self._parse(self._task(suite, task_id)[2])["goal_state"]
 

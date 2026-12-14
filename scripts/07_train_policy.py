@@ -9,6 +9,8 @@
     python scripts/07_train_policy.py --policy regression --suite all90   # Phase 4: the 40 tasks + LIBERO-90
     python scripts/07_train_policy.py --policy regression --suite all90 --lang-tokens --lang-aug \
         --out outputs/regression_lang_all90        # Phase 5: word-level instruction + rewordings/typos (lang_bank.npz)
+    python scripts/07_train_policy.py --policy regression --suite all90 --lang-tokens --lang-aug --skills \
+        --out outputs/regression_skills_all90      # Step 30: + the demos cut into "pick up X" / "place it <where>"
 
 The action head is chosen with --policy (see ita/training.py: the "action-head switch").
 
@@ -122,6 +124,10 @@ def main():
                    "instead of random weights; the same flags (--lang-tokens) as that model are needed")
     p.add_argument("--oversample-long", type=int, default=1, help="Step 27: frames of the LIBERO-Long (libero_10) "
                    "demos appear N times per epoch")
+    p.add_argument("--skills", action="store_true", help="Step 30: also train on the skill pieces "
+                   "(<cache>/skills.json, scripts/20_skill_segments.py) with their skill sentences "
+                   "(<cache>/lang_bank_skills.npz, scripts/15_build_lang_bank.py --skills). Best checkpoint = lowest "
+                   "mean of the full-sentence and the skill val L1")
     p.add_argument("--out", default=None)
     args = p.parse_args()
 
@@ -168,21 +174,37 @@ def main():
     (out / "split.json").write_text(json.dumps({"suite": args.suite, "train": train_ids, "val": val_ids}))
 
     bank = None
+    segments, skill_rows = None, None
     if args.lang_tokens or args.lang_aug:                    # Phase 5: instruction variants from the bank
         from ita.data.language import load_bank
-        bank = load_bank(d["cache_dir"])
+        bank = load_bank(d["cache_dir"], "lang_bank_skills.npz" if args.skills else "lang_bank.npz")
         cfg["model"]["lang_tokens"] = bool(args.lang_tokens)  # stored in the checkpoint's cfg -> used by the evaluator
         cfg["model"]["lang_max_len"] = bank["max_len"]
         d["lang_aug"] = {"p_orig": args.p_orig if args.lang_aug else 1.0, "variants": int(bank["pooled"].shape[1])}
         print(f"[lang] bank: {bank['pooled'].shape[0]} instructions x {bank['pooled'].shape[1]} variants, "
               f"{bank['max_len']} word pieces | word tokens: {args.lang_tokens} | "
               f"original sentence in {d['lang_aug']['p_orig']:.0%} of training samples", flush=True)
+    if args.skills:                                          # Step 30: skill pieces with their own sentences
+        from ita.data.skills import load_segments
+        assert bank is not None, "--skills needs --lang-tokens (the skill sentences live in the bank)"
+        segments = load_segments(d["cache_dir"])
+        row_of = {str(t): r for r, t in enumerate(bank["text"][:, 0])}        # original sentence -> bank row
+        skill_rows = {t: row_of[t] for t in {s["text"] for s in segments} if t in row_of}
+        missing = {s["text"] for s in segments} - set(skill_rows)
+        assert not missing, f"skill sentences not in lang_bank_skills.npz: {sorted(missing)[:5]}"
+        d["skills"] = {"segments": len(segments), "sentences": len(skill_rows), "bank": "lang_bank_skills.npz"}
+        print(f"[skills] {len(segments)} skill pieces, {len(skill_rows)} skill sentences (bank rows "
+              f"{min(skill_rows.values())}..{max(skill_rows.values())})", flush=True)
     p_orig = d["lang_aug"]["p_orig"] if bank is not None else 1.0
     # In overfit mode the model must see exactly what it is tested on: clean images (train=False).
     train_ds = ChunkDataset(d["cache_dir"], train_ids, d["obs_history"], d["action_horizon"], train=not args.overfit,
-                            lang_bank=bank, p_orig=p_orig)
+                            lang_bank=bank, p_orig=p_orig, skills=segments, skill_rows=skill_rows)
     val_ds = ChunkDataset(d["cache_dir"], val_ids, d["obs_history"], d["action_horizon"], train=False,
-                          lang_bank=bank)
+                          lang_bank=bank)                    # full sentences only: comparable with Phase 5
+    val_skill_ds = None
+    if args.skills:                                          # held-out demos, skill pieces only
+        val_skill_ds = ChunkDataset(d["cache_dir"], val_ids, d["obs_history"], d["action_horizon"], train=False,
+                                    lang_bank=bank, skills=segments, skill_rows=skill_rows, full=False)
     long_eps = set(select_episodes(lowdim, "libero_10"))
     val_long_ds = None
     if args.oversample_long > 1:
@@ -194,7 +216,9 @@ def main():
         val_long_ds = ChunkDataset(d["cache_dir"], val_long_ids, d["obs_history"], d["action_horizon"],
                                    train=False, lang_bank=bank)
     print(f"[data] {args.suite}{' OVERFIT' if args.overfit else ''}: {len(train_ids)} train episodes "
-          f"({len(train_ds)} samples), {len(val_ids)} val episodes ({len(val_ds)} samples)", flush=True)
+          f"({len(train_ds)} samples{f', of which {train_ds.n_skill} skill samples' if args.skills else ''}), "
+          f"{len(val_ids)} val episodes ({len(val_ds)} samples"
+          f"{f' + {len(val_skill_ds)} skill samples' if val_skill_ds is not None else ''})", flush=True)
 
     policy = build_policy(args.policy, cfg)
     model = policy.model.to(device)
@@ -248,19 +272,27 @@ def main():
                "lr": sched.get_last_lr()[0], "time_min": (time.time() - t0) / 60}
         if val_long_ds is not None:
             row["val_l1_long"] = sampled_metrics(policy, ema.model, val_long_ds, device)["l1_norm"]
+        score = m["l1_norm"]
+        if val_skill_ds is not None:                         # both must stay good: whole tasks AND skills
+            ms = sampled_metrics(policy, ema.model, val_skill_ds, device)
+            row["val_l1_skill"], row["val_grip_acc_skill"] = ms["l1_norm"], ms["grip_acc"]
+            score = row["val_score"] = (m["l1_norm"] + ms["l1_norm"]) / 2
         history.append(row)
-        improved = m["l1_norm"] < best
+        improved = score < best
         if improved:
-            best, best_epoch = m["l1_norm"], epoch
-            ckpt(out / "best.pt", epoch=epoch, val_l1=best)
+            best, best_epoch = score, epoch
+            ckpt(out / "best.pt", epoch=epoch, val_l1=m["l1_norm"], val_score=score)
         (out / "history.json").write_text(json.dumps(history, indent=1))
         print(f"[epoch {epoch:4d}] train loss {row['train_loss']:.4f} | val loss {row['val_loss']:.4f} "
               f"| val L1 {row['val_l1']:.4f} | grip acc {row['val_grip_acc']:.3f}"
               + (f" | Long val L1 {row['val_l1_long']:.4f}" if "val_l1_long" in row else "")
+              + (f" | skill val L1 {row['val_l1_skill']:.4f} (grip {row['val_grip_acc_skill']:.3f}) "
+                 f"| score {score:.4f}" if "val_l1_skill" in row else "")
               + f" | {row['time_min']:.1f} min"
               + ("  *best" if improved else ""), flush=True)
         if patience and epoch - best_epoch >= patience:
-            print(f"[stop] no better val L1 for {patience} epochs", flush=True)
+            print(f"[stop] no better val {'score' if val_skill_ds is not None else 'L1'} for {patience} epochs",
+                  flush=True)
             break
     ckpt(out / "last.pt", epoch=epoch)
 
@@ -277,6 +309,10 @@ def main():
             f"{args.policy} policy (ours, EMA)": sampled_metrics(policy, ema.model, val_ds, device),
         },
     }
+    if val_skill_ds is not None:
+        results["skills"] = d["skills"]
+        results["models"][f"{args.policy} policy, skill pieces"] = sampled_metrics(policy, ema.model, val_skill_ds,
+                                                                                    device)
     (out / "results.json").write_text(json.dumps(results, indent=1))
     for name, r in results["models"].items():
         print(f"[result] {name:40s} val L1 {r['l1_norm']:.4f} | exec L1 {r['l1_exec']:.4f} "

@@ -76,12 +76,14 @@ def _worker_main(conn, flip: bool) -> None:
     sim, frames = LiberoSim(flip), None
     while True:
         cmd, arg = conn.recv()
-        if cmd == "reset":              # arg = (suite, task_id, init_index, record, goal_task, watch_tasks)
-            suite_name, task_id, init_idx, record, goal_task, watch_tasks = arg
+        if cmd == "reset":  # arg = (suite, task_id, init_index, record, goal_task, watch_tasks[, goal_state])
+            suite_name, task_id, init_idx, record, goal_task, watch_tasks, *custom = arg
             sim.load(suite_name, task_id)                  # scene + start positions of task_id
             goal = task_id if goal_task is None else goal_task
             if sim.goal_key != (suite_name, goal):         # success test of another task (instruction swap)
                 sim.set_goal(suite_name, goal, use_its_starts=False)
+            if custom and custom[0]:                       # a goal that no LIBERO task has (composition test)
+                sim.set_custom_goal(custom[0])
             sim.watch(suite_name, watch_tasks or [])
             hist = sim.reset(init_idx)
             frames = [np.concatenate([hist[-1]["scene"], hist[-1]["wrist"]], axis=1)] if record else None
@@ -270,12 +272,41 @@ class Episode:
 
 
 def current_instruction(ep: Episode) -> str:
+    plan = ep.extra.get("plan")
+    if plan:                                                       # Step 31: run the command as skills
+        return plan[ep.extra.get("phase", 0)]
     return ep.switch[1] if ep.switch is not None and ep.steps >= ep.switch[0] else ep.instruction
 
 
+def advance_plan(ep: Episode, actions: np.ndarray, state: np.ndarray) -> None:
+    """Step 31, after each executed chunk of an episode with ep.extra["plan"] = ["pick up X", "place it Y", ...]:
+        pick  -> place  once the gripper is closed and the hand is LIFT_M (3 cm) above where it closed, or 24 steps
+                        after it closed (the rule that cut the training demos: lift, at most 25 frames)
+        place -> next pick (two-object commands) once the gripper opens again.
+    actions: the (k, 7) raw actions just executed; state: the 8-D robot state after them."""
+    from ita.data.skills import LIFT_M
+    x = ep.extra
+    phase, z = x.get("phase", 0), float(state[2])
+    closed = actions[:, 6] > 0
+    if phase % 2 == 0:                                             # picking
+        if closed[-1]:
+            if x.get("grasp_z") is None:                           # closed during this chunk: lowest known z
+                x["grasp_z"], x["grasp_step"] = min(float(x.get("last_z", z)), z), ep.steps
+            if z >= x["grasp_z"] + LIFT_M or ep.steps - x["grasp_step"] >= 24:
+                phase += 1
+        else:
+            x["grasp_z"] = None                                    # opened again (missed): keep picking
+    elif not closed[-1] and phase + 1 < len(x["plan"]):            # released: next object
+        phase, x["grasp_z"] = phase + 1, None
+    if phase != x.get("phase", 0):
+        x.setdefault("switches", []).append(ep.steps)              # step at which each next skill started
+    x["phase"], x["last_z"] = phase, z
+
+
 def _episode_key(ep: Episode) -> str:
-    return json.dumps([ep.suite, ep.task_id, ep.init_index, ep.instruction, ep.goal_task,
-                       ep.switch, ep.extra.get("test"), ep.extra.get("sentence")])
+    key = [ep.suite, ep.task_id, ep.init_index, ep.instruction, ep.goal_task,
+           ep.switch, ep.extra.get("test"), ep.extra.get("sentence")]
+    return json.dumps(key + [ep.extra["plan"]] if ep.extra.get("plan") else key)
 
 
 def _load_progress(path: Path, tag: str) -> dict[str, dict]:
@@ -325,6 +356,8 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
                 ep.success, ep.steps = r["success"], r["steps"]
                 if r.get("watch_hit") is not None:
                     ep.extra["watch_hit"] = r["watch_hit"]
+                if r.get("switches") is not None:
+                    ep.extra["switches"] = r["switches"]
                 done_eps.append(ep)
             queue = keep
             log(f"  [resume] {len(done_eps)} of {len(episodes)} episodes already done (from {progress.name}), "
@@ -349,7 +382,7 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
             if queue:
                 ep = queue.pop(0)
                 workers[w].send("reset", (ep.suite, ep.task_id, ep.init_index, ep.video is not None,
-                                          ep.goal_task, ep.watch))
+                                          ep.goal_task, ep.watch, ep.extra.get("goal_state")))
                 started.append((w, ep))
         for w, ep in started:
             active[w] = {"ep": ep, "hist": workers[w].recv()["hist"]}
@@ -368,7 +401,7 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
             for w, a in zip(ids, actions):
                 workers[w].send("step", a)
             finished = []
-            for w in ids:
+            for w, a in zip(ids, actions):
                 r, st = workers[w].recv(), active[w]
                 ep = st["ep"]
                 st["hist"] = r["hist"]
@@ -377,6 +410,9 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
                     ep.extra["watch_hit"] = r.get("watch_hit", [])
                 ep.extra.setdefault("states", []).append(r["state"] if r["hist"] is None
                                                          else r["hist"][-1]["state"])   # arm state after each chunk
+                if ep.extra.get("plan"):
+                    advance_plan(ep, np.asarray(a)[: r["steps"]] if r["steps"] else np.asarray(a),
+                                 ep.extra["states"][-1])
                 limit = max_steps or MAX_STEPS.get(ep.suite, 300)
                 if r["done"] or ep.steps >= limit:
                     ep.success = r["done"]
@@ -387,7 +423,8 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
                     if pfile is not None:                # saved at once: survives a crash or a restart
                         pfile.write(json.dumps({"key": _episode_key(ep), "success": bool(ep.success),
                                                 "steps": int(ep.steps),
-                                                "watch_hit": ep.extra.get("watch_hit")}) + "\n")
+                                                "watch_hit": ep.extra.get("watch_hit"),
+                                                "switches": ep.extra.get("switches")}) + "\n")
                         pfile.flush()
                         os.fsync(pfile.fileno())
                     finished.append(w)
