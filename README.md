@@ -257,7 +257,7 @@ is complete at whichever phase it stops.
 **Phase 6 · Composition (new combinations of known objects and places)**
 - [x] 28 · Composition test (`scripts/19_compose_test.py`, 7 new kitchen commands): final model **2 % on new object→place combinations**; in 63 of 118 failures it did a trained task with the same object instead
 - [x] 29 · Demos cut into skills (`scripts/20_skill_segments.py`): 4191/5652 demos → 8724 pieces, 39 pick + 25 place skills; "place it on the plate" seen with 18 objects, "on the stove" with 4
-- [ ] 30 · Train with full + skill sentences (`scripts/run_step30.sh`, `--skills`: 177-row bank, skill pieces masked at their end); run new commands as 2 skills (switch after grasp + 3 cm lift); re-test (`scripts/run_step30_eval.sh`) — training
+- [x] 30 · Train with full + skill sentences (`scripts/run_step30.sh`, `--skills`; stopped at epoch 8 by a Windows restart) and run new commands as 2 skills: composition **2 % → 17 %** (report set), right object picked 100/100; but original 40 tasks 87.1 → 80.1 %, LIBERO-90 90.3 → 86.6 % → the Phase 5 model stays final
 
 **Extra upgrades (optional, bigger GPU)**
 - [ ] 28 · Fine-tuned DINOv2 with live augmentation
