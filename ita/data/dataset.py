@@ -134,24 +134,39 @@ class ChunkDataset(Dataset):
         b = self.batch(torch.tensor([idx]))
         return {k: ({kk: vv[0] for kk, vv in v.items()} if isinstance(v, dict) else v[0]) for k, v in b.items()}
 
+    def to(self, device: str | torch.device) -> "ChunkDataset":
+        """Keep every tensor of the dataset (and the shared language bank) on `device`, so batches are gathered
+        there. Used on the lab server (`--data-on-gpu`): the batches are then built by the GPU instead of the
+        CPU, which was the bottleneck. Random numbers still come from the CPU generator, so the samples, views
+        and sentence variants are the same as without it. The normalizers stay on the CPU."""
+        for k, v in list(vars(self).items()):
+            if torch.is_tensor(v):
+                setattr(self, k, v.to(device))
+        if self.bank is not None:              # shared dict: moving it once moves it for every dataset using it
+            for k, v in self.bank.items():
+                if torch.is_tensor(v):
+                    self.bank[k] = v.to(device)
+        return self
+
     def batch(self, idx: torch.Tensor, generator: torch.Generator | None = None) -> dict:
         """Gather a batch by sample index (B,) -> dict of batched tensors. With full=True, sample i < N is frame i."""
-        sample = torch.as_tensor(idx, dtype=torch.long)
+        dev = self.action.device               # CPU, or the GPU after .to("cuda")
+        sample = torch.as_tensor(idx, dtype=torch.long).to(dev)
         idx, row, end = self.s_idx[sample], self.s_row[sample], self.s_end[sample]   # frame, sentence row, end
         B, start = len(idx), self.start[idx]
         # History frames t-T_o+1 .. t, clamped to the episode start (pad left by repeating frame 0).
-        back = torch.arange(self.obs_history - 1, -1, -1)
+        back = torch.arange(self.obs_history - 1, -1, -1, device=dev)
         hist = torch.maximum(idx[:, None] - back[None], start[:, None])                # (B, T_o)
         # Future actions t .. t+H-1, clamped to the episode end (pad right by repeating the last action).
-        fut = idx[:, None] + torch.arange(self.horizon)[None]                            # (B, H)
+        fut = idx[:, None] + torch.arange(self.horizon, device=dev)[None]                # (B, H)
         mask = (fut < end[:, None]).float()
         fut = torch.minimum(fut, end[:, None] - 1)
 
         if self.train:   # one random view per sample and camera, kept for the whole history
-            vs = torch.randint(self.n_views, (B, 1), generator=generator).expand(-1, self.obs_history)
-            vw = torch.randint(self.n_views, (B, 1), generator=generator).expand(-1, self.obs_history)
+            vs = torch.randint(self.n_views, (B, 1), generator=generator).to(dev).expand(-1, self.obs_history)
+            vw = torch.randint(self.n_views, (B, 1), generator=generator).to(dev).expand(-1, self.obs_history)
         else:            # clean view, as at evaluation
-            vs = vw = torch.zeros(B, self.obs_history, dtype=torch.long)
+            vs = vw = torch.zeros(B, self.obs_history, dtype=torch.long, device=dev)
         prev = torch.where((idx > start)[:, None], self.action[(idx - 1).clamp_min(0)], self.noop[None])
         obs = {
             "img_scene": self.scene[hist, vs].float(),              # (B, T_o, 384)
@@ -165,9 +180,9 @@ class ChunkDataset(Dataset):
             if self.train:
                 V = self.bank["pooled"].shape[1]
                 v = torch.randint(1, V, (B,), generator=generator)
-                v = torch.where(torch.rand(B, generator=generator) < self.p_orig, 0, v)
+                v = torch.where(torch.rand(B, generator=generator) < self.p_orig, 0, v).to(dev)
             else:
-                v = torch.zeros(B, dtype=torch.long)
+                v = torch.zeros(B, dtype=torch.long, device=dev)
             obs["lang"] = self.bank["pooled"][task, v]                       # (B, 512)
             obs["lang_tokens"] = self.bank["tokens"][task, v].float()        # (B, L, 512)
             obs["lang_mask"] = self.bank["mask"][task, v]                    # (B, L)
@@ -196,7 +211,7 @@ class ChunkDataset(Dataset):
         """Yield batches covering every frame once (an epoch; oversampled frames several times), moved to `device`."""
         extra = getattr(self, "extra", None)
         if shuffle and extra is not None and len(extra):
-            idx = torch.cat([torch.arange(len(self)), extra])
+            idx = torch.cat([torch.arange(len(self)), extra.cpu()])
             order = idx[torch.randperm(len(idx), generator=generator)]
         else:
             order = torch.randperm(len(self), generator=generator) if shuffle else torch.arange(len(self))
