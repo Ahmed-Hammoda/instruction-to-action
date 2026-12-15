@@ -81,7 +81,7 @@ def replay_plot(policy, model, ds, device, path, execute=8):
              for k, v in ds.batch(idx[t:t + 1]).items()}
         pred.append(policy.predict(model, b["obs"], generator=g)[0, :execute].cpu())
     pred = ds.action_norm.unnormalize(torch.cat(pred)[:T]).numpy()
-    demo = ds.raw_action[idx].numpy()
+    demo = ds.raw_action[idx].cpu().numpy()
     names = ["x", "y", "z", "roll", "pitch", "yaw", "gripper"]
     fig, axes = plt.subplots(7, 1, figsize=(9, 12), sharex=True)
     for i, ax in enumerate(axes):
@@ -128,6 +128,8 @@ def main():
                    "(<cache>/skills.json, scripts/20_skill_segments.py) with their skill sentences "
                    "(<cache>/lang_bank_skills.npz, scripts/15_build_lang_bank.py --skills). Best checkpoint = lowest "
                    "mean of the full-sentence and the skill val L1")
+    p.add_argument("--data-on-gpu", action="store_true", help="keep the whole feature cache on the GPU and build the "
+                   "batches there (lab server, 96 GB GPU: the CPU was the bottleneck). Same samples, same results")
     p.add_argument("--out", default=None)
     args = p.parse_args()
 
@@ -215,6 +217,11 @@ def main():
     if (args.init_from or args.oversample_long > 1) and val_long_ids:   # watch Long separately (held-out demos)
         val_long_ds = ChunkDataset(d["cache_dir"], val_long_ids, d["obs_history"], d["action_horizon"],
                                    train=False, lang_bank=bank)
+    if args.data_on_gpu:
+        for ds_ in (train_ds, val_ds, val_skill_ds, val_long_ds):
+            if ds_ is not None:
+                ds_.to(device)
+        print(f"[data] whole cache on {device}: {torch.cuda.memory_allocated() / 2**30:.1f} GB", flush=True)
     print(f"[data] {args.suite}{' OVERFIT' if args.overfit else ''}: {len(train_ids)} train episodes "
           f"({len(train_ds)} samples{f', of which {train_ds.n_skill} skill samples' if args.skills else ''}), "
           f"{len(val_ids)} val episodes ({len(val_ds)} samples"

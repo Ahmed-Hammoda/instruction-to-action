@@ -1044,3 +1044,67 @@ stays the final model**; the skill model is reported as the composition experime
 **Caveat:** the skill model was stopped at epoch 8 by a Windows restart (Phase 5's best was epoch 18, and its val L1
 was the same as Phase 5's at epoch 8), so part of the drop may be unfinished training rather than the skill data. A
 full 28-epoch run would separate the two (not run).
+
+### Step 30b — full 28-epoch skill training on the lab GPU server (14 Dec, started 23:48)
+
+Same command as Step 30 (all settings, data, split identical — the server's `split.json` was checked equal to the
+laptop's, demo for demo), run to the end on the lab server (ai-lab-0: NVIDIA RTX PRO 6000 Blackwell, 96 GB, shared).
+Out: `outputs/regression_skills_all90_full/` (on the server; copied back for testing).
+
+**Speed fix `--data-on-gpu`** (`ChunkDataset.to(device)`): the batches were built on the CPU (GPU load ~10 %, server
+CPUs shared with other users), so the whole feature cache (5.8 GB) is now kept on the GPU and batches are gathered
+there. Checked on 2632 samples: every batch tensor **bit-identical** to the CPU version (training batches with their
+random views / sentence variants, and validation batches). Without the flag nothing changes (laptop).
+
+| Epoch 2 | Laptop (Step 30) | Server, `--data-on-gpu` |
+|---|---|---|
+| Time | 30.5 min | **7.1 min (4.3×)** |
+| Full-sentence val L1 | 0.1025 | 0.1024 |
+| Skill val L1 | 0.0986 | 0.0984 |
+
+**Training curve (server, full run).** Early stop at epoch 20 (no better score for 8 epochs); best = **epoch 12**,
+70.7 min in total (laptop estimate ~7 h).
+
+| Epoch | 2 | 4 | 6 | 8 | 10 | **12** | 14 | 16 | 18 | 20 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Full-sentence val L1 | 0.1024 | 0.0985 | 0.0970 | 0.0965 | 0.0963 | **0.0963** | 0.0965 | 0.0966 | 0.0968 | 0.0967 |
+| Skill val L1 | 0.0984 | 0.0957 | 0.0948 | 0.0944 | 0.0944 | **0.0943** | 0.0947 | 0.0949 | 0.0950 | 0.0949 |
+
+Phase 5 best: 0.0959 (epoch 18). The epoch-8 laptop model: 0.0965 / 0.0946. So the full run improves the validation
+error only a little (0.0965 → 0.0963); whether this changes the robot results is tested next
+(`scripts/run_step30b_eval.sh`, model copied back to `outputs/regression_skills_all90_full/`, checksum verified; server
+log `outputs/step30b_server_train.log`).
+
+**Robot tests of the full model (laptop, 15 Dec 01:00–07:00, `scripts/run_step30b_eval.sh`, log `outputs/step30b_eval_run.log`).**
+
+Old tasks (starts 0–19, whole sentences):
+
+| Suite | Phase 5 final model | Skill model, epoch 8 | **Skill model, full (epoch 12)** |
+|---|---|---|---|
+| LIBERO-Spatial | 90.0 % | 77.5 % | 81.5 % |
+| LIBERO-Object | 97.5 % | 95.5 % | **99.0 %** |
+| LIBERO-Goal | 94.0 % | 89.0 % | 90.0 % |
+| LIBERO-Long | 67.0 % | 58.5 % | 55.5 % |
+| **Mean, original 40 tasks** | **87.1 %** | 80.1 % | **81.5 %** |
+| **LIBERO-90 (1800 episodes)** | **90.3 %** | 86.6 % | **89.9 %** |
+
+New object → place combinations (5 commands × 20):
+
+| | Phase 5, whole sentence | Epoch 8, whole | Epoch 8, 2 skills | Full, whole | **Full, 2 skills** |
+|---|---|---|---|---|---|
+| Report set (starts 0–19) | 2 % | 4 % | 17 % | 9 % | **14 %** |
+| Decision set (starts 20–39) | 2 % | 8 % | 22 % | 9 % | **19 %** |
+| Picked + lifted (2 skills) | — | — | 100 % | — | **100 %** (200/200) |
+
+Controls as 2 skills (0–19 / 20–39): bowl → stove 19 / 19, cream cheese → bowl 14 / 16, wine bottle → rack 0 / 2 (of 20).
+
+**Findings.**
+- Training to the end brings **LIBERO-90 back to the Phase 5 level** (89.9 % vs 90.3 %) and helps Spatial (+4) and
+  Object (+3.5), but the **original 40 tasks stay 5.6 points lower** (81.5 % vs 87.1 %): the drop is in Long (−11.5)
+  and Spatial (−8.5). So the epoch-8 drop was partly unfinished training, partly a real cost of the skill data.
+- Composition is unchanged by longer training (14–19 % as 2 skills, within noise of 17–22 %); the whole sentence
+  improves 4–8 % → 9 %. Picking is solved (200/200); placing on places seen with few objects is the bottleneck
+  (stove / plate with cheese, rack: 0–2 / 20).
+- **Decision:** the Phase 5 model stays the final model for the 40 tasks; the full skill model is the composition
+  model (best used only for new commands, e.g. via the known-task check). Next improvement must target the PLACE
+  skill (balancing rare places, wrist-camera dropout, patch features), not training length.
