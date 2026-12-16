@@ -92,7 +92,12 @@ class ChunkDataset(Dataset):
             d = load_episode(cache, ep)
             T = len(d["action"])
             first[int(ep)] = n
-            scene.append(d["scene"]); wrist.append(d["wrist"])
+            sc, wr = d["scene"], d["wrist"]
+            if scene and sc.shape[1] < scene[0].shape[1]:     # Step 34: generated demos store 2 of the 4 views
+                reps = -(-scene[0].shape[1] // sc.shape[1])    # (clean + 1 augmented) to save disk: repeat them
+                sc = np.tile(sc, (1, reps, 1))[:, : scene[0].shape[1]]
+                wr = np.tile(wr, (1, reps, 1))[:, : scene[0].shape[1]]
+            scene.append(sc); wrist.append(wr)
             state.append(d["state"]); action.append(d["action"])
             task.append(np.full(T, int(d["task_index"]))); ep_of.append(np.full(T, ep))
             start.append(np.full(T, n)); end.append(np.full(T, n + T))
@@ -199,18 +204,38 @@ class ChunkDataset(Dataset):
 
     def oversample(self, episodes: set[int], factor: int) -> None:
         """Training only: the frames of `episodes` appear `factor` times per epoch (e.g. the Long tasks, which are
-        10 of 129 tasks), every other frame once. factor 1 = normal."""
+        10 of 129 tasks), every other frame once. factor 1 = normal. Several calls add up (Step 34: Long x3 AND the
+        generated demos x N)."""
         mask = torch.tensor([int(e) in episodes for e in self.ep_of[self.s_idx].tolist()])
-        self.extra = mask.nonzero().flatten().repeat(max(factor, 1) - 1)
+        new = mask.nonzero().flatten().repeat(max(factor, 1) - 1)
+        old = getattr(self, "extra", None)
+        self.extra = new if old is None else torch.cat([old.cpu(), new])
+
+    def set_skill_share(self, share: float) -> None:
+        """Training only (Step 33 B): each epoch uses ALL full-sentence samples but only a random part of the skill
+        samples, so that skill samples are `share` of the epoch (e.g. 0.25 instead of 0.41 with every piece).
+        A new random part is drawn every epoch, so over the training every piece is still seen."""
+        assert self.n_skill and 0 < share < 1, "needs skill samples and 0 < share < 1"
+        n_full = len(self) - self.n_skill
+        self.n_skill_epoch = min(self.n_skill, round(share / (1 - share) * n_full))
 
     def epoch_len(self) -> int:
-        return len(self) + len(getattr(self, "extra", []))
+        n = len(self) - self.n_skill + getattr(self, "n_skill_epoch", self.n_skill)
+        return n + len(getattr(self, "extra", []))
 
     def iter_batches(self, batch_size: int, shuffle: bool, generator: torch.Generator | None = None,
                      device: str | torch.device = "cpu"):
         """Yield batches covering every frame once (an epoch; oversampled frames several times), moved to `device`."""
         extra = getattr(self, "extra", None)
-        if shuffle and extra is not None and len(extra):
+        k = getattr(self, "n_skill_epoch", None)
+        if shuffle and k is not None:   # all full samples (0..n_full-1) + a random part of the skill samples
+            n_full = len(self) - self.n_skill
+            idx = [torch.arange(n_full), n_full + torch.randperm(self.n_skill, generator=generator)[:k]]
+            if extra is not None and len(extra):
+                idx.append(extra.cpu())
+            idx = torch.cat(idx)
+            order = idx[torch.randperm(len(idx), generator=generator)]
+        elif shuffle and extra is not None and len(extra):
             idx = torch.cat([torch.arange(len(self)), extra.cpu()])
             order = idx[torch.randperm(len(idx), generator=generator)]
         else:

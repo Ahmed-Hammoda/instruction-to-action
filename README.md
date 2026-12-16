@@ -258,6 +258,8 @@ is complete at whichever phase it stops.
 - [x] 28 · Composition test (`scripts/19_compose_test.py`, 7 new kitchen commands): final model **2 % on new object→place combinations**; in 63 of 118 failures it did a trained task with the same object instead
 - [x] 29 · Demos cut into skills (`scripts/20_skill_segments.py`): 4191/5652 demos → 8724 pieces, 39 pick + 25 place skills; "place it on the plate" seen with 18 objects, "on the stove" with 4
 - [x] 30 · Train with full + skill sentences (`--skills`; full run on the lab GPU server with `--data-on-gpu`, 71 min) and run new commands as 2 skills: composition **2 % → 14-19 %**, right object picked 200/200; original 40 tasks 87.1 → 81.5 %, LIBERO-90 90.3 → 89.9 % → the Phase 5 model stays final, the skill model is the composition model
+- [x] 33 · One model for both? Fine-tune Phase 5 with skills (run A: Spatial = Phase 5, Long −5, composition 21 %) or smaller skill share (run B): composition stays ~20 % without new data
+- [x] 34 · Generated demos (scripted robot in the simulator, lab GPU server): held-out test of 9 new combinations in 9 environments: **0.6 % → 24–27 %**; but new combinations interfere with old tasks (40 tasks 75 % best compromise) → Phase 5 stays final
 
 **Extra upgrades (optional, bigger GPU)**
 - [ ] 28 · Fine-tuned DINOv2 with live augmentation

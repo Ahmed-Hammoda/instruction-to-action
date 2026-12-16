@@ -86,6 +86,8 @@ def _worker_main(conn, flip: bool) -> None:
                 sim.set_custom_goal(custom[0])
             sim.watch(suite_name, watch_tasks or [])
             hist = sim.reset(init_idx)
+            g0 = custom[0][0] if custom and custom[0] else None   # composition test: follow the object to move
+            sim.track(g0[1] if g0 and g0[0].lower() in ("on", "in") else None)
             frames = [np.concatenate([hist[-1]["scene"], hist[-1]["wrist"]], axis=1)] if record else None
             conn.send({"hist": hist})                      # history padded by repeating the first frame
         elif cmd == "step":                                # arg = (k, 7) raw actions
@@ -164,6 +166,8 @@ class LearnedPolicy:
         self._words: dict[str, tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
         self._clip_words = None
         self.times_ms: list[tuple[int, float]] = []         # (batch size, ms) per call
+        self.guide_w = float(os.environ.get("ITA_GUIDE_W", "0"))       # Step 35e: 0 = off (default, unchanged)
+        self.guide_ref = os.environ.get("ITA_GUIDE_REF", "mean")
 
     def lang_embedding(self, instruction: str) -> torch.Tensor:
         """The cached CLIP embedding for a training instruction; any other sentence is encoded live."""
@@ -214,6 +218,8 @@ class LearnedPolicy:
             obs["lang_tokens"] = torch.stack([x[1] for x in w]).to(self.device)
             obs["lang_mask"] = torch.stack([x[2] for x in w]).to(self.device)
         chunk = self.policy.predict(self.policy.model, obs, generator=self.generator)   # (B, H, 7) in [-1, 1]
+        if self.guide_w:
+            chunk = self._guide(chunk, obs, instructions)
         a = self.action_norm.unnormalize(chunk[:, : self.execute_steps]).clamp(-1, 1)
         a[..., 6] = torch.where(a[..., 6] >= 0, 1.0, -1.0)  # gripper: the demos only use -1 (open) / +1 (close)
         out = a.cpu().numpy()
@@ -221,6 +227,35 @@ class LearnedPolicy:
             torch.cuda.synchronize()
         self.times_ms.append((B, (time.perf_counter() - t0) * 1000))
         return out
+
+    # ---------------------------------------------------------------- Step 35e: language guidance (test time only)
+    PLACES = ["on the plate", "in the black bowl", "in the white bowl", "on the stove", "on top of the cabinet",
+              "in the basket", "in the tray", "on the wine rack", "on top of the shelf", "to the left of the plate",
+              "to the right of the plate", "in the front compartment of the caddy", "in the back compartment of the caddy",
+              "in the left compartment of the caddy", "in the right compartment of the caddy"]
+
+    def _guide(self, chunk: torch.Tensor, obs: dict, instructions: list[str]) -> torch.Tensor:
+        """Classifier-free-guidance-like push for the place skill ("place it <place>") only:
+            chunk = c + w * (c - c_ref)
+        c_ref = the prediction for the neutral "place it" (ITA_GUIDE_REF=null) or the mean prediction over all OTHER
+        places (ITA_GUIDE_REF=mean): the action moves further in the direction the place words point to.
+        Full sentences (the old tasks) and "pick up ..." are never changed."""
+        rows = [i for i, s in enumerate(instructions) if s.strip().lower().startswith("place it ")]
+        if not rows:
+            return chunk
+        out = chunk.clone()
+        for i in rows:
+            place = instructions[i].strip().lower()[len("place it "):]
+            refs = ["place it"] if self.guide_ref == "null" else [f"place it {p}" for p in self.PLACES if p != place]
+            o = {k: v[i:i + 1].expand(len(refs), *v.shape[1:]) for k, v in obs.items()
+                 if k in ("img_scene", "img_wrist", "state")}
+            w = [self.lang_words(s) for s in refs]
+            o["lang"] = torch.stack([x[0] for x in w]).to(self.device)
+            o["lang_tokens"] = torch.stack([x[1] for x in w]).to(self.device)
+            o["lang_mask"] = torch.stack([x[2] for x in w]).to(self.device)
+            ref = self.policy.predict(self.policy.model, o, generator=self.generator).mean(0)
+            out[i] = chunk[i] + self.guide_w * (chunk[i] - ref)
+        return out.clamp(-1, 1)
 
     def start_episode(self, slot: int, instruction: str) -> None:
         pass
@@ -408,6 +443,8 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
                 ep.steps += r["steps"]
                 if ep.watch is not None:
                     ep.extra["watch_hit"] = r.get("watch_hit", [])
+                if r.get("obj_lift") is not None:
+                    ep.extra["obj_lift"] = float(r["obj_lift"])
                 ep.extra.setdefault("states", []).append(r["state"] if r["hist"] is None
                                                          else r["hist"][-1]["state"])   # arm state after each chunk
                 if ep.extra.get("plan"):
@@ -424,7 +461,8 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
                         pfile.write(json.dumps({"key": _episode_key(ep), "success": bool(ep.success),
                                                 "steps": int(ep.steps),
                                                 "watch_hit": ep.extra.get("watch_hit"),
-                                                "switches": ep.extra.get("switches")}) + "\n")
+                                                "switches": ep.extra.get("switches"),
+                                                "obj_lift": ep.extra.get("obj_lift")}) + "\n")
                         pfile.flush()
                         os.fsync(pfile.fileno())
                     finished.append(w)

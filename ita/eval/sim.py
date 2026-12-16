@@ -59,6 +59,21 @@ class LiberoSim:
         self.init_states, self.key, self.goal_key = s.get_task_init_states(task_id), (suite, task_id), (suite, task_id)
         self.cams = [n for n in self.env.env._observables if n.endswith("_image")]
 
+    def load_bddl(self, path: str) -> None:
+        """Step 34: build a scene from a BDDL file of our own (a LIBERO scene with extra objects,
+        scripts/25_augment_scenes.py). No fixed start states: use env.reset() (LIBERO's random placement)."""
+        if self.key == ("bddl", path):
+            return
+        if self.env is not None:
+            self.env.close()
+        self.env, self.key = None, None                      # a scene that fails to build leaves no broken env behind
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.env = self._Env(bddl_file_name=path, camera_heights=self.size, camera_widths=self.size,
+                                 hard_reset=False)
+        self.env.seed(0)
+        self.init_states, self.key, self.goal_key = None, ("bddl", path), ("bddl", path)
+        self.cams = [n for n in self.env.env._observables if n.endswith("_image")]
+
     def can_set_goal(self, suite: str, task_id: int) -> bool:
         """True if the other task's goal only mentions objects that exist in the loaded scene."""
         goal = self._parse(self._task(suite, task_id)[2])["goal_state"]
@@ -88,6 +103,19 @@ class LiberoSim:
         assert not missing, f"not in this scene: {missing}"
         self.env.env.parsed_problem["goal_state"] = [list(g) for g in goal_state]
         self.goal_key = ("custom", repr(goal_state))
+
+    def track(self, name: str | None) -> None:
+        """Step 34: record how high this object rises during the episode (was it really picked up, not just a closed
+        gripper?). Call after reset(); step() then reports "obj_lift" (metres above its start height)."""
+        self.track_name, self.track_z0, self.track_max = name, None, None
+        if name and name in self.env.env.objects_dict:
+            bid = self.env.env.sim.model.body_name2id(self.env.env.objects_dict[name].root_body)
+            self.track_bid = bid
+            self.track_z0 = self.track_max = float(self.env.env.sim.data.body_xpos[bid][2])
+
+    def _track_step(self) -> None:
+        if getattr(self, "track_z0", None) is not None:
+            self.track_max = max(self.track_max, float(self.env.env.sim.data.body_xpos[self.track_bid][2]))
 
     def goal_of(self, suite: str, task_id: int) -> list:
         return self._parse(self._task(suite, task_id)[2])["goal_state"]
@@ -157,6 +185,7 @@ class LiberoSim:
             n += 1
             if self.watched:
                 self._check_watched()
+            self._track_step()
             if frames is None and not done and i >= k - 2:
                 self.obs = self._observe()                 # the 2 frames the policy will look at
             if frames is not None:
@@ -170,11 +199,13 @@ class LiberoSim:
                 on_step()
             if done:
                 break
+        lift = (self.track_max - self.track_z0) if getattr(self, "track_z0", None) is not None else None
         if done and "agentview_image" not in self.obs:
             return {"hist": None, "done": True, "steps": n, "state": obs_to_state(self.obs),
-                    "watch_hit": sorted(self.watch_hit)}
+                    "watch_hit": sorted(self.watch_hit), "obj_lift": lift}
         return {"hist": [obs_to_frame(prev, self.flip), obs_to_frame(self.obs, self.flip)],
-                "done": bool(done), "steps": n, "state": obs_to_state(self.obs), "watch_hit": sorted(self.watch_hit)}
+                "done": bool(done), "steps": n, "state": obs_to_state(self.obs), "watch_hit": sorted(self.watch_hit),
+                "obj_lift": lift}
 
     def close(self) -> None:
         if self.env is not None:
