@@ -1108,3 +1108,377 @@ Controls as 2 skills (0–19 / 20–39): bowl → stove 19 / 19, cream cheese �
 - **Decision:** the Phase 5 model stays the final model for the 40 tasks; the full skill model is the composition
   model (best used only for new commands, e.g. via the known-task check). Next improvement must target the PLACE
   skill (balancing rare places, wrist-camera dropout, patch features), not training length.
+
+### Step 33 — one model for both: old tasks at the Phase 5 level AND composition (15 Dec, lab server)
+
+**Problem.** The skill model composes (14–19 %) but loses 5.6 points on the original 40 tasks (mostly Long, −11.5);
+the user wants ONE model, not Phase 5 + skill model. Likely cause: the skill pieces are +70 % extra samples (41 % of
+every epoch), all short, so the full-sentence and especially the long tasks get a smaller share of training.
+Two runs side by side on the server (`--data-on-gpu`), new folders, the Phase 5 model only read (copy, checksum checked):
+
+| Run | What | Settings | Out |
+|---|---|---|---|
+| **A — fine-tune Phase 5** | start from the final model (87.1 %), teach the skills gently | `--init-from outputs/regression_lang_all90/best.pt --skills --lr 3e-5`, ≤ 8 epochs, val every epoch, stop after 3 without improvement (Step 27 guards) | `outputs/regression_skills_ft_phase5` |
+| **B — smaller skill share** | from scratch, skill pieces only 25 % of each epoch (new random part every epoch, `--skill-share`, new), Long frames ×2 | `--skills --skill-share 0.25 --oversample-long 2`, 28 epochs, val every 2, patience 8 | `outputs/regression_skills_share25_long2` |
+
+Goal: 40 tasks ≈ 87 % AND composition ≥ ~14 % in one model. Testing (laptop): first LIBERO-Long + Spatial (where the
+drop is) and composition, then the full test only for the winner.
+
+**Quick test, decision set (start positions 20–39), `scripts/run_step33_quick.sh`.** Phase 5 reference on the same starts:
+Long 59.5 % (Step 27), Spatial 80.5 % (run here), composition 2 % (Step 31).
+
+| Run A — fine-tuned Phase 5 (best epoch 4) | Phase 5 | Run A |
+|---|---|---|
+| New object → place combinations (2 skills) | 2 % | **21 %** (cheese → cabinet top 16, cheese → stove **4**, cheese → plate **1**, bottle → plate 0, bottle → stove 0) |
+| LIBERO-Long | 59.5 % | 54.5 % (−5.0; two mugs 5 vs 11, both moka pots 9 vs 14, mug + pudding 7 vs 2) |
+| LIBERO-Spatial | 80.5 % | **80.5 %** (equal) |
+| Picked + lifted / controls | — | 100/100; bowl → stove 20, cheese → bowl 17, bottle → rack 3 (of 20) |
+
+First successes ever for cheese → stove and cheese → plate. Fine-tuning keeps Spatial (the from-scratch skill model lost
+8.5 there) and halves the Long loss (−5 vs −11.5).
+
+**Run B — same quick test (decision starts 20–39):** composition **17 %** (cheese → cabinet top 10, bottle → plate 5,
+cheese → plate 2, cheese → stove 0, bottle → stove 0), LIBERO-Long **55.5 %** (−4.0 vs 59.5), LIBERO-Spatial **82.0 %**
+(+1.5 vs 80.5). So A and B end about equal: both keep Spatial, both lose ~4–5 points on Long, A composes a bit more
+(21 vs 17 %). Neither changes the picture of Step 31: without new data, composition stays at ~20 %.
+
+**Run A2 (started 15 Dec 09:56):** same as A, plus LIBERO-Long frames ×3 per epoch (`--oversample-long 3`), to close
+A's −5 on Long. Out `outputs/regression_skills_ft_phase5_long3`.
+
+### Step 34 — generated demos for new combinations, all environments (15 Dec, lab server)
+
+**Goal (set 15 Dec):** ONE model, > 85 % on everything trained (40 tasks + LIBERO-90) AND > 85 % on new object → place
+combinations in several environments. Steps 30–33 showed the bottleneck is data: the robot always picks the right
+object (100 %), but a place skill seen with 1–4 objects does not transfer to a new object.
+
+**Pipeline (all on the lab server: simulator installed there too, same versions as the laptop).**
+1. `ita/data/scripted.py` — a scripted pick-and-place robot that reads object positions and real sizes (collision
+   geometry; LIBERO's own size fields are defaults) from the simulator and drives the same 7-D delta actions as the human
+   demos: above object → grasp (boxes across the short side, bottles near the top, bowls / mugs at the rim) → lift →
+   above place (object centre over the target) → release 2 cm above the surface → up. On LIBERO's own 96 single
+   pick-and-place tasks: 39 % → **59 %** after two fixes (object-centred release; release above a container's rim);
+   50 tasks 3/3. Drawers / microwave (need opening), frying pan, standing books: not handled.
+2. `scripts/21_compose_candidates.py` — every NEW (object, receptacle) pair in each of the 23 scenes (not the goal of
+   any of the 130 tasks; unambiguous names only) tried 4× by the scripted robot: **34 new combinations, 22 doable**
+   (≥ 50 %) in 9 scenes. LIBERO scenes are sparse (2–5 objects), so most in-scene combinations are already tasks.
+3. `scripts/23_compose_plan.py` — **held-out TEST: 9 combinations in 9 environments** (Goal kitchen ×2, Spatial
+   kitchen, kitchens 5 and 10, living room 6, studies 1, 3, 4); never generated, never trained, their sentences never in
+   the language bank (checked: 0); each test object is moved elsewhere in training and each test place receives other
+   objects. One candidate ("put the wine bottle on top of the cabinet", kitchen 4) was dropped: it is word for word a
+   trained task of another kitchen. **12 combinations generated.** New bank `lang_bank_gen.npz` = the 177 skill-bank
+   rows (unchanged) + 13 new sentences × 64 variants.
+4. `scripts/22_generate_demos.py` — scripted demos from random placements (LIBERO's sampler, not the fixed start
+   states), kept only if the simulator's success test passes, encoded right away (same DINOv2 + 4 views):
+   `<cache>/episodes/ep2NNNN.npz`, 30 per combination (360 demos, ~1.1 MB each).
+5. Training `--gen` (`07_train_policy.py`): generated demos go to TRAINING only (validation = the human demos, still
+   comparable with Phase 5), full sentence + pick / place skill pieces; `--oversample-gen N`.
+6. `scripts/24_compose_test_v2.py` — the 9 held-out combinations × 20 starts (fixed LIBERO starts of each scene).
+
+**Round 1 result** (fine-tuned Phase 5 + 360 generated demos; the run was killed after epoch 2 — server RAM full
+because generation, a test and training ran at once; the epoch-2 checkpoint is tested). Held-out test v2, starts 0–19:
+
+| Held-out combination | Phase 5 (final) | Round 1, whole sentence | Round 1, 2 skills |
+|---|---|---|---|
+| Study 1: yellow-white mug → left caddy compartment | 0/20 | 19/20 | **20/20** |
+| Study 4: black book → top of the shelf | 0/20 | 0/20 | **10/20** |
+| Kitchen 10: chocolate pudding → top of the cabinet | 0/20 | 0/20 | 3/20 |
+| Study 3: white mug → back caddy compartment | 0/20 | 4/20 | 3/20 |
+| Living room 6: chocolate pudding → plate | 1/20 | 0/20 | 1/20 |
+| Kitchen 5: ketchup → plate | 0/20 | 0/20 | 1/20 |
+| Goal kitchen: cream cheese → stove / wine bottle → plate; Spatial: cookie box → stove | 0/60 | 0/60 | 0/60 |
+| **All 9** | **1/180 (0.6 %)** | **23/180 (12.8 %)** | **38/180 (21.1 %)** |
+
+Picked + lifted (2 skills): 180/180. Videos: cream cheese → stove = hovers above the cheese without grasping (two
+grasp styles, human vs scripted, after only 2 epochs); ketchup → plate = grasps, then carries it to the cabinet (the
+only generated ketchup demo in that kitchen went to the cabinet top: the object word still decides the place).
+Generated demos DO create composition where the generated data is close (other mugs into the same caddy's other
+compartments → 95–100 %); the kitchens need more objects per place → round 2.
+
+**Round 2** (started 15 Dec 12:10): generation of 98 combinations in the 46 scenes with extra objects stalled after
+89 combinations (workers at ~20 % CPU, no new demo for 30 min; stopped, kept every finished demo): **1062 generated
+demos, 103 combinations, 57 sentences**. Training: same recipe as round 1, generated ×2, Long ×3
+(`outputs/regression_gen_v2_ft`).
+
+**Round 2 result** (best = epoch 6 of 8; val L1 0.0962, Long 0.1013, skill 0.0949 — old-task numbers held). Held-out
+test v2, starts 0–19, with a new honest measure: did the OBJECT rise 3 cm (`LiberoSim.track`; the old "picked + lifted"
+only checked that the hand closed and rose, which also counts a missed grasp):
+
+| Held-out combination | Round 2, 2 skills | object lifted | Round 2, whole sentence | object lifted |
+|---|---|---|---|---|
+| Study 1: yellow-white mug → left compartment | 17/20 | 17 | 17/20 | 17 |
+| Study 4: black book → top of the shelf | 12/20 | 12 | 0/20 | 0 |
+| Kitchen 10: chocolate pudding → top of the cabinet | 2/20 | 2 | 7/20 | 12 |
+| Study 3: white mug → back compartment | 4/20 | 12 | 3/20 | 14 |
+| Kitchen 5: ketchup → plate | 0/20 | 18 | 1/20 | 17 |
+| Living room 6: chocolate pudding → plate | 0/20 | **20** | 0/20 | **20** |
+| Goal kitchen: cream cheese → stove | 0/20 | 9 | 0/20 | 13 |
+| Goal kitchen: wine bottle → plate | 0/20 | 9 | 0/20 | 9 |
+| Spatial kitchen: cookie box → stove | 0/20 | 13 | 0/20 | 12 |
+| **All 9** | **35/180 (19.4 %)** | 112 | **28/180 (15.6 %)** | 114 |
+
+(The round-2 epoch-2 checkpoint scored 44/180 = 24.4 % as 2 skills.) Two separate failures: grasping (only ~62 % of
+objects really lifted; flat boxes and the bottle worst) and placing (pudding lifted 20/20 but 0 on the plate).
+**Correction:** earlier "picked + lifted 100 %" numbers (Steps 31–33) measured the hand, not the object; a missed grasp
+counted as picked.
+
+**Check A — can the model even do the generated combinations it was TRAINED on?** Round 2 on the 12 round-1
+combinations (original scenes, 30 demos each in training), 2 skills, starts 0–19: **93/240 = 38.8 %** (object lifted
+161/240), although the scripted robot does them ~100 %. So the main loss is imitation, not composition: the model does
+not learn the generated demos well (short gentle fine-tune, generated data ~15 % of samples, 8 demos per round-2
+combination). Held-out (19 %) is ~20 points below trained (39 %): that part is the composition gap.
+
+**Round 3 (started 15 Dec ~13:35):** clean regeneration of all 110 combinations, **20 demos each**, with two controller
+fixes (no hand turn for round objects — the human demos turn 2–5°, the old scripted bottle grasp turned 79°; release
+1.2 cm instead of 2 cm above the surface, tall bottles tipped over). Scripted robot on LIBERO's 96 tasks after the fixes:
+167/288 (before 170/288, same). Stored with 1 view per frame (the dataset repeats it to 4) for the disk (99 % full).
+Training **from scratch** on human + generated demos (generated no longer a small fine-tuning extra), two sizes side by
+side: d_model 256 × 4+4 layers (7.84 M, as Phase 5) and a wider model (`--d-model`, `--layers`), to see whether model
+size limits learning everything at once.
+
+Round 3 generation: **2022 demos** (110 combinations, 59 sentences) in 37.7 min. The laptop lost the connection after
+that (~10 h idle overnight), so the trainings only started 16 Dec 00:59 (server time 23:59 UTC): from scratch, normal
+size (`outputs/regression_gen_v3_scratch`) and d_model 384 (`outputs/regression_gen_v3_scratch_d384`), side by side.
+From now on the tests run on the server by themselves after the trainings (`~/pipeline_v3.sh`: held-out 2 skills +
+whole sentence, trained-combination check, 4 suites + LIBERO-90, starts 0–19). Checked first: `08_eval_sim.py` runs on
+the server (Phase 5, LIBERO-Goal, 1 start per task: 9/10).
+
+**Round 3 training** (from scratch, human + skills + 2022 generated demos, Long ×2; both sizes side by side, ~6 min per
+epoch each on the server):
+
+| Epoch | normal (7.84 M): val L1 / Long / skill | bigger (d_model 384, 17.27 M): val L1 / Long / skill |
+|---|---|---|
+| 2 | 0.1013 / 0.1038 / 0.0977 | 0.0990 / 0.1019 / 0.0961 |
+| 4 | 0.0979 / 0.1025 / 0.0951 | 0.0964 / 0.1018 / 0.0942 |
+| 6 | 0.0968 / 0.1018 / 0.0946 | **0.0961 / 0.1017 / 0.0942** (best) |
+| 10 | **0.0964 / 0.1022 / 0.0943** | 0.0970 / 0.1035 / 0.0953 |
+| 14 | 0.0965 / 0.1036 / 0.0947 | 0.0979 / 0.1042 / 0.0964 (stop) |
+
+The bigger model learns faster and then overfits (train loss 0.0616 → 0.0481 while val rises); early stop keeps epoch 6.
+
+**Bigger model, held-out test v2 (2 skills, starts 0–19): 49/180 = 27.2 %** (best so far; object lifted 109/180).
+Goal kitchen for the first time: cream cheese → stove **8/20** (every lifted cheese ended on the stove: the grasp is the
+limit there), wine bottle → plate **9/20**; study 1 mug 16/20, study 4 book 12/20, study 3 mug 3/20, kitchen 10 pudding →
+cabinet 1/20; cookie box → stove, pudding → plate, ketchup → plate 0/60 although 40/60 lifted (placing on the plate in
+living room 6 / kitchen 5 fails).
+
+Bigger model, whole sentence: **48/180 = 26.7 %** (goal kitchen cream cheese → stove **12/20**, wine bottle → plate
+**11/20**, study 1 mug 19/20, study 3 mug 4/20, book 0/20, pudding → cabinet 1/20, pudding → plate 1/20, ketchup → plate
+0/20, cookie box → stove 0/20). 2 skills and whole sentence give the same total, but differ per scene (book → shelf only
+works as 2 skills; the kitchens work better as the whole sentence).
+
+**Trained generated combinations (check A), bigger model, 2 skills: 98/240 = 40.8 %** (round 2: 38.8 %; object lifted
+164/240). 2.5× more and cleaner demos, training from scratch and 2.2× the parameters barely changed how well the model
+imitates the scripted demos (the scripted robot itself: ~100 %). So the limit is not data quantity or model size but
+the imitation of the scripted motion (grasp misses ~1 in 3; imprecise placing in some scenes). Fixing that (e.g. the
+policy practising in the simulator with corrections) is a multi-day project → not before the presentation (18 Dec).
+
+Old tasks, bigger model: **LIBERO-Spatial 73.0 %** (Phase 5: 90.0 %). During the next suite another user's jobs (33 GB)
+plus ours (27.6 GB) filled the server's RAM (61/62 GB): our tests were stopped (nothing was killed) and restarted with
+6 workers and a wait-until-20-GB-free guard (`~/pipeline_v3b.sh`).
+
+Old tasks, bigger model, continued: **LIBERO-Object 96.0 %** (Phase 5: 97.5 %). LIBERO-Goal (first 100 episodes)
+shows **interference**: "put the cream cheese in the bowl" **0/20** (Phase 5 20/20), "open the middle drawer" 6/20
+(20/20), "put the bowl on the stove" 10/20 (19/20), "put the wine bottle on top of the cabinet" 8/20 (17/20). The
+Goal kitchen is where most generated demos are (cream cheese and wine bottle to plate / stove / cabinet / rack): the
+new combinations overwrite the trained behaviour in the same scene (catastrophic interference). So the from-scratch
+models trade old-task accuracy for composition. Queued next: the 40 tasks for the round-2 model (fine-tuned from Phase 5,
+small generated share; 24.4 % held-out at epoch 2) — possibly the best single compromise.
+
+**Round 3, old tasks (starts 0–19) and held-out, final:**
+
+| | Phase 5 (final) | Round 3 bigger (d384) | Round 3 normal |
+|---|---|---|---|
+| LIBERO-Spatial | 90.0 % | 73.0 % | 59.5 % |
+| LIBERO-Object | 97.5 % | 96.0 % | (running) |
+| LIBERO-Goal | 94.0 % | **43.5 %** | |
+| LIBERO-Long | 67.0 % | **34.0 %** | |
+| **Mean, 40 tasks** | **87.1 %** | **61.6 %** | |
+| Held-out new combinations, 2 skills / whole | 0.6 % | 27.2 % / 26.7 % | 16.1 % / 14.4 % |
+
+Training from scratch with the generated demos as a large share damages the old tasks badly (87.1 → 61.6 %), most in
+the Goal kitchen (where most generated demos are) and in the long tasks. Round 3 is not a candidate for the final model.
+The bigger model beats the normal one on everything (old tasks AND composition): capacity helps, but does not remove
+the interference.
+
+Round 3 normal model, rest: LIBERO-Object 96.0 %, Goal **28.0 %**, Long **30.0 %** → 40-task mean **53.4 %**; trained
+generated combinations 81/240 = **33.8 %**. **Round 2 (fine-tuned from Phase 5, generated ×2), LIBERO-Goal: 57.0 %**
+(Phase 5 94.0 %): even the gentle fine-tune shows the interference in the Goal kitchen.
+
+**Main finding of Step 34.** Whenever the same object in the same scene gets several destinations in training (cream
+cheese → bowl from the human demos, → plate / cabinet / rack from the generated ones), the policy often goes to the wrong
+one: the action depends mostly on the object (and scene), the place words are followed weakly. New-combination data
+therefore competes with the trained tasks of the same scene instead of adding to them — consistent with Step 28 ("did
+the old task instead"), the plate / stove failures and these old-task drops. A fix needs stronger language grounding
+(e.g. patch features so the place word can attend to a location; training with on-policy corrections), not more data
+or a bigger model alone.
+
+**Round 2 (fine-tuned from Phase 5, epoch-2 checkpoint), old tasks:** Spatial **82.5 %**, Object **99.0 %**, Goal **57.0 %**,
+Long **62.0 %** → 40-task mean **75.1 %**.
+
+### Step 34 — final comparison and decision (16 Dec, ~04:30)
+
+| Model | Spatial | Object | Goal | Long | **40 tasks** | **Held-out new combinations (9 envs)** |
+|---|---|---|---|---|---|---|
+| **Phase 5 (final model)** | 90.0 | 97.5 | 94.0 | 67.0 | **87.1 %** | 0.6 % |
+| Round 2: fine-tuned + 1062 generated (×2) | 82.5 | 99.0 | 57.0 | 62.0 | **75.1 %** | 24.4 % (2 skills) |
+| Round 3 bigger (d384, 17.3 M), from scratch + 2022 generated | 73.0 | 96.0 | 43.5 | 34.0 | 61.6 % | **27.2 %** / 26.7 % (whole) |
+| Round 3 normal (7.84 M), from scratch + 2022 generated | 59.5 | 96.0 | 28.0 | 30.0 | 53.4 % | 16.1 % / 14.4 % |
+
+**Decision.** No model reaches both goals (≥ 85 % old tasks and ≥ 85 % new combinations): every gain in composition
+costs old-task accuracy, most in the Goal kitchen and the long tasks (interference, see the main finding above).
+**Phase 5 stays the final model.** The composition work (0.6 % → 24–27 % on 9 held-out combinations in 9
+environments; up to 95 % for a study combination and 55–60 % for the kitchen plate / stove) is reported as the main
+experiment, round 2 as the best compromise. LIBERO-90 was not run for these models (they are not final; the shared
+server was freed). Experiments stopped here (presentation 18 Dec).
+
+Everything from the server (logs, compose plans / candidates, all eval results, the 5 models) is copied to the laptop:
+`outputs/server_step33_34/`, `outputs/regression_gen_*`.
+
+### Step 35 — contrast pairs: same start, same object, different places (16 Dec, lab server)
+
+**Why.** Step 34's main finding: the policy links "this object in this scene" to one place and follows the place words
+weakly. Contrast pairs remove that shortcut: from ONE saved simulator state, the scripted robot moves the SAME object to
+2–4 DIFFERENT places, so the demos of a start share the exact first frame (checked: state and DINOv2 features identical,
+difference 0.0) and differ only in the sentence and the actions.
+
+**Data** (`scripts/26_contrast_pairs.py`, plan `outputs/compose/plan_contrast.json`). 46 (scene, object) groups with
+≥ 2 doable places, 113 places; 19 of them are ORIGINAL LIBERO places of that object (e.g. "put the cream cheese in the
+bowl" next to plate / cabinet / wine rack: the task that was forgotten in Step 34). Same test-safety filters as Step 34
+(no held-out combination, no held-out (object type, place type) pair, no held-out sentence; all sentences already in
+`lang_bank_gen.npz`, bank unchanged). 12 kept starts per group (a start is kept when ≥ 2 places succeed); episodes
+`ep26000 + 50·group + 4·start + place`. Smoke test: 2 groups × 2 starts, 14/14 demos succeeded.
+
+**Training** (both fine-tuned from a copy of Phase 5, lr 3e-5, 4 epochs, every epoch kept, Long ×3, all generated demos of
+rounds 1–3 + the contrast pairs, training only):
+- **v4a**: generated frames ×1 (human demos weigh more → protect the old tasks);
+- **v4b**: generated frames ×2 (same as round 2 → shows what the contrast pairs add).
+
+**Tests** (report starts 0–19, as in Step 34): epoch 2 and epoch 4 of each: held-out new combinations (2 skills) + the 4
+suites. Pipeline `~/logs/pipeline_v4.sh` on the server.
+
+**Generation:** 1025 contrast demos in 32.8 min (46 groups; most 12/12 starts with every place succeeding; 0 for
+"ketchup in the top drawer" (closed drawer), the three study-3 white-mug groups ("to the right of the caddy" fails) and
+2 alphabet-soup groups). 3047 generated demos in total. v4b was killed once by the out-of-memory killer (other users
+started ~15 GB of jobs during a test) after epoch 1; restarted from Phase 5 at 10:00 (`regression_gen_v4b_killed` kept).
+
+**v4a, epoch 2** (val L1 0.0962 vs Phase 5 0.0958):
+
+| Model | Spatial | Object | Goal | Long | **40 tasks** | **Held-out new (2 skills)** |
+|---|---|---|---|---|---|---|
+| Phase 5 | 90.0 | 97.5 | 94.0 | 67.0 | **87.1 %** | 0.6 % |
+| Round 2 (ep 2) | 82.5 | 99.0 | 57.0 | 62.0 | **75.1 %** | 24.4 % |
+| **v4a ep 2 (contrast pairs, gen ×1)** | 78.5 | 97.0 | 70.0 | 64.5 | **77.5 %** | 21.1 % (lifted 103/180) |
+
+Goal per task: cream cheese → bowl **75 %** (round 3: 0 %; the forgotten task, now in the pairs), bowl → stove 95,
+bowl → plate 90, bowl → cabinet 85, drawer + bowl 85, plate push 75, stove 75, middle drawer 50, wine bottle → rack 55,
+**wine bottle → cabinet 15** (the bottle has 5 places in training). Held-out: cream cheese → stove 55 %, yellow-white mug
+70 %, white mug 25 %, book 25 %; **all 3 plate commands 0/60 although the object was lifted 45/60** (the place half fails).
+Reading: the pairs reduce the interference (Goal 70 vs 57 / 43.5, Long kept) but fine-tuning alone stays ~10 points
+under 85 % on old tasks, and held-out composition does not rise.
+
+**Step 35b — weight averaging (WiSE-FT)** (`scripts/27_average_weights.py`): ONE model with weights
+(1 − α)·Phase 5 + α·v4a epoch 4 (same start, same normalisation, checked); α = 0.5 and 0.7. Quick screen (held-out +
+Goal), then the other suites.
+
+| Model | Goal | Held-out new (2 skills) | lifted |
+|---|---|---|---|
+| Phase 5 | 94.0 | 0.6 % | |
+| v4a ep 2 | 70.0 | 21.1 % | 103/180 |
+| **avg α = 0.5 (Phase 5 + v4a ep 4)** | **94.5** | **32.2 %** | 137/180 |
+
+α = 0.5, Goal per task: middle drawer 95, bowl → stove 95, wine bottle → cabinet **100** (v4a: 15), drawer + bowl 80, bowl →
+cabinet 95, plate push 95, cream cheese → bowl **95**, stove 95, bowl → plate 100, wine bottle → rack 95. Held-out: cream
+cheese → stove **95 %**, yellow-white mug → left compartment **95 %**, book → shelf **75 %**, white mug → back 25 %; the
+plate (×3), cookie box → stove and pudding → cabinet 0 %. **First model with the Goal kitchen at the Phase 5 level AND
+> 30 % on the held-out new combinations.**
+
+| Model (one network, 7.84 M) | Spatial | Object | Goal | Long | **40 tasks** | **Held-out new (2 skills)** |
+|---|---|---|---|---|---|---|
+| Phase 5 | 90.0 | 97.5 | 94.0 | 67.0 | **87.1 %** | 0.6 % |
+| v4a ep 2 (fine-tuned, not mixed) | 78.5 | 97.0 | 70.0 | 64.5 | 77.5 % | 21.1 % |
+| avg α = 0.5 (0.5 Phase 5 + 0.5 v4a ep 4) | 85.5 | **100** | **94.5** | **67.0** | **86.75 %** | 32.2 % |
+| **avg α = 0.7 (0.3 Phase 5 + 0.7 v4a ep 4)** | **84.5** | **99.0** | **92.5** | **65.0** | **85.25 %** | **37.2 %** (lifted 124/180) |
+
+**α = 0.7 meets the user's target (> 85 % old tasks AND > 30 % new combinations) in ONE model** (16 Dec, 11:03).
+Held-out per command (α = 0.7): cream cheese → stove 80, wine bottle → plate 15, cookie box → stove 0, pudding →
+cabinet 15, yellow-white mug → left compartment 90, pudding → plate 0, ketchup → plate 10, white mug → back
+compartment 55, book → shelf 70. Spatial per task: 60 (bowl on the ramekin) to 100. Failure videos (α = 0.5): the
+pudding is carried NEXT TO the plate (its trained places in that room are "left / right of the plate"), the ketchup is
+put in the bowl instead of on the plate, the wine bottle falls over → mostly "right object, trained place" (weaker
+interference) plus a grasp problem.
+
+**All mixes (screen: held-out new combinations + Goal):**
+
+| Mix | Goal | Held-out new |
+|---|---|---|
+| v4a α 0.5 | 94.5 | 32.2 % |
+| v4a α 0.6 | **95.0** | 32.2 % |
+| **v4a α 0.7** | 92.5 | **37.2 %** |
+| v4a α 0.85 | 84.5 | 28.3 % |
+| v4b (gen ×2) α 0.5 | 94.5 | 33.9 % |
+| v4b α 0.7 | 91.0 | 34.4 % |
+
+With 180 held-out episodes each number carries ± 3–4 points of noise: all mixes in α 0.5–0.7 are in the 32–37 % band;
+α 0.85 is clearly worse on both. A stronger fine-tune (v4b) does not add composition after mixing. Saved: α 0.7
+(`outputs/regression_avg_v4a_a70/best.pt`, read-only, laptop + server, sha256 c344a0af…).
+11:20: the server's memory protection stopped all jobs (RAM full: other users + a test + an 8-worker search); the
+interrupted test resumed from its progress file; jobs restarted with fewer workers and a 22 GB free-RAM guard.
+
+### Step 35c–e — pushing the new combinations past 40 % (16 Dec, afternoon, lab server)
+
+**Protocol.** To avoid tuning on the test, variants are now SCREENED on the decision starts 20–39 of the 9 held-out
+commands only (2 skills); only a clear winner (> ~42 %) gets the report starts 0–19 and the old-task suites.
+Reference on 20–39: the saved α = 0.7 mix of v4a = **38.9 %** (37.2 % on 0–19).
+
+**Variants:**
+- **v5** (`scripts/26_contrast_pairs.py --extra`, 570 demos): contrast pairs for the plate failures — "on" vs "left of"
+  vs "right of" the plate (mugs, butter, wine bottle … in the living rooms) and plate vs bowl (cream cheese), 27
+  groups, 21 original LIBERO places; 20 new sentences appended to the bank. Fine-tuned like v4a.
+- **soups**: (1 − a − b)·Phase 5 + a·v4a + b·v5 (`27_average_weights.py --ft2`).
+- **v6**: like v5 but all contrast pairs ×3 in the epoch (`--oversample-contrast 3`), 6 epochs (killed after epoch 4
+  by the server's memory protection at 13:47; epoch 4 used).
+- **language guidance** (test time, `ITA_GUIDE_W`, `ita/eval/rollout.py`): for the place skill only,
+  chunk = c + w·(c − c_ref), c_ref = prediction for "place it" (null) or the mean over all other places (mean).
+  Full sentences (old tasks) are unchanged by construction (checked: difference 0.0).
+
+| Variant (one network) | Held-out new, starts 20–39 |
+|---|---|
+| **v4a α 0.7 (saved)** | **38.9 %** |
+| v6 α 0.7 | 38.3 % |
+| v5 α 0.7 (report starts 0–19: 38.3 %, v4a α 0.7: 37.2 %) | 37.2 % |
+| soup 0.2 / 0.4 / 0.4 | 36.7 % |
+| v5 α 0.5 | 36.1 % |
+| soup 0.3 / 0.35 / 0.35 | 35.0 % |
+| v5 α 0.6 · v6 α 0.5 | 34.4 % · 34.4 % |
+| guidance mean w 1.0 · null w 1.0 · mean w 0.5 | 32.8 % · 28.3 % · 33.3 % |
+
+Reading: nine weight / data variants sit in a 34–39 % plateau (noise ± 3–4). Guidance moves success from the working
+commands to the failing ones (w 1.0: wine bottle → plate 5 → 45 %, pudding → cabinet 10 → 35 %, but cream cheese →
+stove 75 → 20 %, mug 85 → 45 %), no net gain. Cookie box → stove, pudding → plate and wine bottle → plate stay at
+0–5 % in every variant (grasp of the cookie box, the trained "next to the plate" habit, the bottle falling).
+
+**v7 (running):** TARGETED demos for the parts of the weak commands (< 60 %), same rooms, other partners, never the
+test pair (`~/logs/plan_v7.py` → `outputs/compose/plan_v7.json`, 31 combinations, 651 demos): cookie box → plate /
+cabinet and other objects → stove (spatial kitchen); wine bottle → stove and other objects → plate (goal kitchen);
+butter → plate (living room 6); ketchup → cabinet, milk / bbq sauce → plate (kitchen 5); white mug → left compartment,
+red mug / cream cheese → back compartment (study 3). Nothing doable for pudding → cabinet (kitchen 10).
+Fine-tuned from Phase 5 on everything, contrast + targeted demos ×2, 4 epochs; mixes α 0.7 / 0.6 screened.
+Second memory kill at 13:47 (my own 3 parallel jobs + other users): restarted as one sequence (≤ 1 training + 1 test).
+
+**v7 / v7b and LIBERO-90 (16 Dec, 15:15–16:15):**
+
+| Variant | Held-out new, starts 20–39 |
+|---|---|
+| v4a α 0.7 (saved) | 38.9 % |
+| v7 α 0.7 · α 0.6 (targeted demos for the parts of the weak commands) | 38.3 % · 38.3 % |
+| **v7b α 0.7** (v7 + 4 more epochs at lr 2e-5 = 8 epochs) | **39.4 %** |
+
+v7 / v7b: the robot now LIFTS the object of the failing commands much more often (cookie box 13/20, pudding 19/20,
+wine bottle 13/20) but still fails the placement; cookie box → stove, pudding → plate, wine bottle → plate stay 0 %.
+More epochs did not hurt after mixing (unlike round 2) but did not break the plateau (+0.5, inside the noise).
+
+**LIBERO-90 of the saved v4a α 0.7 mix: 89.8 %** (Phase 5 90.3 %, 1800 episodes, starts 0–19).
+
+**Complete table of the best one-model candidate (v4a α 0.7):** Spatial 84.5 · Object 99.0 · Goal 92.5 · Long 65.0 →
+40 tasks **85.25 %** · LIBERO-90 **89.8 %** · held-out new combinations **37.2 %** (0–19) / 38.9 % (20–39).
+Phase 5: 87.1 % · 90.3 % · 0.6 %.

@@ -341,12 +341,15 @@ def build_bank(cache_dir: str | Path, text_encoder: str, n_variants: int = 64, m
 
 
 def build_skill_bank(cache_dir: str | Path, text_encoder: str, skill_texts: list[str], seed: int = 1,
-                     device: str = "cuda", name: str = "lang_bank_skills.npz") -> Path:
+                     device: str = "cuda", name: str = "lang_bank_skills.npz", base: str = "lang_bank.npz",
+                     exclude: set[str] = frozenset()) -> Path:
     """Step 30: <cache_dir>/<name> = the Phase 5 bank (rows 0..K-1 copied unchanged) + one new row per skill sentence
     ("pick up the bowl", "place it on the stove"), with the same kind of variants, encoded the same way.
-    The original lang_bank.npz is not modified."""
+    The original lang_bank.npz is not modified.
+    Step 34: base = "lang_bank_skills.npz" appends the generated demos' sentences after the skill rows (rows of the base
+    bank stay identical); exclude = sentences no variant may become (the held-out composition test commands)."""
     cache = Path(os.path.expanduser(str(cache_dir)))
-    z = np.load(cache / "lang_bank.npz", allow_pickle=True)
+    z = np.load(cache / base, allow_pickle=True)
     old_text = z["text"]
     K, V = old_text.shape
     max_len = int(z["max_len"])
@@ -354,7 +357,7 @@ def build_skill_bank(cache_dir: str | Path, text_encoder: str, skill_texts: list
     new = [t for t in skill_texts if t not in known]
     rng = np.random.default_rng(seed)
     vocab = vocabulary([str(t) for t in old_text[:, 0]] + new)
-    variants = [make_variants(t, V, rng, exclude=heldout_sentences(), vocab=vocab) for t in new]
+    variants = [make_variants(t, V, rng, exclude=heldout_sentences() | set(exclude), vocab=vocab) for t in new]
     flat = [v for vs in variants for v in vs]
     tok, model = load_clip(text_encoder, device)
     pooled, tokens, mask = clip_encode(tok, model, flat, max_len, device)
@@ -366,8 +369,8 @@ def build_skill_bank(cache_dir: str | Path, text_encoder: str, skill_texts: list
              tokens=np.concatenate([z["tokens"], tokens.view(S, V, max_len, -1).numpy()]),
              mask=np.concatenate([z["mask"], mask.view(S, V, max_len).numpy()]),
              task_index=np.concatenate([np.asarray(z["task_index"]), np.full(S, -1)]),
-             max_len=max_len, seed=seed, n_tasks=K)
-    print(f"[bank] {K} task rows (copied) + {S} skill rows x {V} variants -> {path}", flush=True)
+             max_len=max_len, seed=seed, n_tasks=int(z["n_tasks"]) if "n_tasks" in z.files else K)
+    print(f"[bank] {K} rows of {base} (copied) + {S} new rows x {V} variants -> {path}", flush=True)
     return path
 
 

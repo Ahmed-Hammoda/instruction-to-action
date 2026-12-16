@@ -34,6 +34,7 @@ Writes to --out (default outputs/<policy>_<suite>, or outputs/overfit_<policy>):
 import argparse
 import json
 import math
+import os
 import time
 from pathlib import Path
 
@@ -128,6 +129,19 @@ def main():
                    "(<cache>/skills.json, scripts/20_skill_segments.py) with their skill sentences "
                    "(<cache>/lang_bank_skills.npz, scripts/15_build_lang_bank.py --skills). Best checkpoint = lowest "
                    "mean of the full-sentence and the skill val L1")
+    p.add_argument("--skill-share", type=float, default=None, help="Step 33: with --skills, skill pieces are only "
+                   "this share of each epoch (a new random part every epoch; default: all pieces, ~0.41)")
+    p.add_argument("--gen", action="store_true", help="Step 34: also train on the generated (scripted) demos of new "
+                   "object -> place combinations (<cache>/generated.json, scripts/22_generate_demos.py), with their "
+                   "sentences in lang_bank_gen.npz. They only go to TRAINING: validation stays the human demos")
+    p.add_argument("--oversample-contrast", type=int, default=1, help="Step 35d: frames of the contrast-pair demos "
+                   "(episodes >= 26000, scripts/26_contrast_pairs.py) appear N times per epoch (on top of --oversample-gen)")
+    p.add_argument("--oversample-gen", type=int, default=1, help="Step 34: frames of the generated demos appear N "
+                   "times per epoch (they are few next to the human demos)")
+    p.add_argument("--d-model", type=int, default=None, help="Step 34: model width (default 256 in the config)")
+    p.add_argument("--layers", type=int, default=None, help="Step 34: encoder AND decoder layers (default 4 + 4)")
+    p.add_argument("--amp", action="store_true", help="Step 34: bf16 mixed precision for the forward pass (faster on "
+                   "the server's GPU; weights, optimizer and EMA stay fp32)")
     p.add_argument("--data-on-gpu", action="store_true", help="keep the whole feature cache on the GPU and build the "
                    "batches there (lab server, 96 GB GPU: the CPU was the bottleneck). Same samples, same results")
     p.add_argument("--out", default=None)
@@ -135,6 +149,10 @@ def main():
 
     cfg = load_config()
     tc, d = cfg["train"], cfg["data"]
+    if args.d_model:                                         # Step 34: a bigger model (stored in the checkpoint's cfg)
+        cfg["model"]["d_model"], cfg["model"]["d_ff"] = args.d_model, 4 * args.d_model
+    if args.layers:
+        cfg["model"]["n_enc_layers"] = cfg["model"]["n_dec_layers"] = args.layers
     if args.obs_history:
         d["obs_history"] = args.obs_history                  # stored in the checkpoint's cfg -> used by the evaluator
     tag = "" if d["obs_history"] == 2 else f"_hist{d['obs_history']}"
@@ -166,6 +184,12 @@ def main():
         default_out = PROJECT_ROOT / "outputs" / f"overfit_{args.policy}"
     else:
         train_ids, val_ids = split_episodes(episodes, task_of, d["val_fraction"], cfg["seed"])
+        if args.gen:                                         # Step 34: generated demos, training only
+            gen = json.load(open(Path(os.path.expanduser(d["cache_dir"])) / "generated.json"))["episodes"]
+            train_ids = train_ids + [g["episode"] for g in gen]
+            d["generated"] = {"episodes": len(gen), "sentences": len({g["text"] for g in gen})}
+            print(f"[gen] + {len(gen)} generated demos ({d['generated']['sentences']} new sentences), training only",
+                  flush=True)
         epochs = args.epochs or tc["epochs"]
         bs = args.batch_size or tc["batch_size"]
         wd = tc["weight_decay"] if args.weight_decay is None else args.weight_decay
@@ -179,7 +203,8 @@ def main():
     segments, skill_rows = None, None
     if args.lang_tokens or args.lang_aug:                    # Phase 5: instruction variants from the bank
         from ita.data.language import load_bank
-        bank = load_bank(d["cache_dir"], "lang_bank_skills.npz" if args.skills else "lang_bank.npz")
+        bank = load_bank(d["cache_dir"], "lang_bank_gen.npz" if args.gen else
+                         "lang_bank_skills.npz" if args.skills else "lang_bank.npz")
         cfg["model"]["lang_tokens"] = bool(args.lang_tokens)  # stored in the checkpoint's cfg -> used by the evaluator
         cfg["model"]["lang_max_len"] = bank["max_len"]
         d["lang_aug"] = {"p_orig": args.p_orig if args.lang_aug else 1.0, "variants": int(bank["pooled"].shape[1])}
@@ -190,10 +215,17 @@ def main():
         from ita.data.skills import load_segments
         assert bank is not None, "--skills needs --lang-tokens (the skill sentences live in the bank)"
         segments = load_segments(d["cache_dir"])
+        if args.gen:                                         # generated demos: pick = [0, lift), place = [lift, end)
+            from ita.data.skills import plan
+            for g in gen:
+                pick, place = plan(g["text"])
+                segments += [{"episode": g["episode"], "kind": "pick", "text": pick, "start": 0, "end": g["t_lift"]},
+                             {"episode": g["episode"], "kind": "place", "text": place, "start": g["t_lift"],
+                              "end": g["T"]}]
         row_of = {str(t): r for r, t in enumerate(bank["text"][:, 0])}        # original sentence -> bank row
         skill_rows = {t: row_of[t] for t in {s["text"] for s in segments} if t in row_of}
         missing = {s["text"] for s in segments} - set(skill_rows)
-        assert not missing, f"skill sentences not in lang_bank_skills.npz: {sorted(missing)[:5]}"
+        assert not missing, f"skill sentences not in the bank: {sorted(missing)[:5]}"
         d["skills"] = {"segments": len(segments), "sentences": len(skill_rows), "bank": "lang_bank_skills.npz"}
         print(f"[skills] {len(segments)} skill pieces, {len(skill_rows)} skill sentences (bank rows "
               f"{min(skill_rows.values())}..{max(skill_rows.values())})", flush=True)
@@ -207,12 +239,23 @@ def main():
     if args.skills:                                          # held-out demos, skill pieces only
         val_skill_ds = ChunkDataset(d["cache_dir"], val_ids, d["obs_history"], d["action_horizon"], train=False,
                                     lang_bank=bank, skills=segments, skill_rows=skill_rows, full=False)
+    if args.skill_share is not None:
+        assert args.skills, "--skill-share needs --skills"
+        train_ds.set_skill_share(args.skill_share)
+        print(f"[data] skill share {args.skill_share}: {train_ds.n_skill_epoch} of {train_ds.n_skill} skill samples per "
+              f"epoch (new random part each epoch)", flush=True)
     long_eps = set(select_episodes(lowdim, "libero_10"))
     val_long_ds = None
     if args.oversample_long > 1:
         train_ds.oversample(long_eps, args.oversample_long)
         print(f"[data] LIBERO-Long frames x{args.oversample_long}: epoch = {train_ds.epoch_len()} samples "
               f"(instead of {len(train_ds)})", flush=True)
+    if args.gen and args.oversample_gen > 1:
+        train_ds.oversample({g["episode"] for g in gen}, args.oversample_gen)
+        print(f"[data] generated frames x{args.oversample_gen}: epoch = {train_ds.epoch_len()} samples", flush=True)
+    if args.gen and args.oversample_contrast > 1:
+        train_ds.oversample({g["episode"] for g in gen if g["episode"] >= 26000}, args.oversample_contrast)
+        print(f"[data] contrast-pair frames x{args.oversample_contrast}: epoch = {train_ds.epoch_len()} samples", flush=True)
     val_long_ids = [e for e in val_ids if e in long_eps]
     if (args.init_from or args.oversample_long > 1) and val_long_ids:   # watch Long separately (held-out demos)
         val_long_ds = ChunkDataset(d["cache_dir"], val_long_ids, d["obs_history"], d["action_horizon"],
@@ -262,7 +305,8 @@ def main():
         model.train()
         tot, n = 0.0, 0
         for batch in train_ds.iter_batches(bs, shuffle=True, generator=gen, device=device):
-            loss = policy.loss(model, batch)
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=args.amp):
+                loss = policy.loss(model, batch)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -307,7 +351,9 @@ def main():
     ema.model.load_state_dict(best_ckpt["model"])
     results = {
         "policy": args.policy, "suite": args.suite, "overfit": args.overfit,
-        "init_from": args.init_from, "oversample_long": args.oversample_long,
+        "init_from": args.init_from, "oversample_long": args.oversample_long, "skill_share": args.skill_share, "lr": lr,
+        "gen": d.get("generated"), "oversample_gen": args.oversample_gen,
+        "oversample_contrast": args.oversample_contrast,
         "n_train_episodes": len(train_ids), "n_val_episodes": len(val_ids), "n_params": n_params,
         "best_epoch": best_epoch, "epochs_run": epoch, "train_minutes": (time.time() - t0) / 60,
         "models": {
