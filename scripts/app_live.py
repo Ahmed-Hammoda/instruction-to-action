@@ -492,7 +492,7 @@ class App:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--ckpt", default=None, help="default: the final model, outputs/regression_lang_all90/best.pt "
+    p.add_argument("--ckpt", default=None, help="default: the final model, outputs/regression_avg_v4a_a70/best.pt "
                                                 "(a path relative to the project folder)")
     p.add_argument("--suite", default="libero_goal", help="scene shown at start")
     p.add_argument("--task", type=int, default=0, help="task whose scene is shown at start")
