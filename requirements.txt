@@ -13,3 +13,6 @@ wandb
 gradio
 pytest
 jupyter
+opencv-python
+pandas
+pillow
