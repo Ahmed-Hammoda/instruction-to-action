@@ -92,6 +92,16 @@ def _worker_main(conn, flip: bool) -> None:
             conn.send({"hist": hist})                      # history padded by repeating the first frame
         elif cmd == "step":                                # arg = (k, 7) raw actions
             conn.send(sim.step(arg, frames))
+        elif cmd == "guide":                               # Step 36: arg = (name, "pick" | "place", held, its z0)
+            name, mode, held, z0 = arg
+            sim.guide_held, sim.guide_held_z0 = held, z0
+            conn.send(sim.guide(name, mode, frames))
+        elif cmd == "scan":                                # Step 36: camera positions of all objects
+            conn.send(sim.scan())
+        elif cmd == "held":                                # Step 36: is the object still in the hand? (camera)
+            conn.send(sim.held_check())
+        elif cmd == "release":                             # Step 36: release help (open the gripper)
+            conn.send(sim.release(frames))
         elif cmd == "save_video":                          # arg = path or None
             if arg and frames:
                 import imageio.v2 as imageio
@@ -366,6 +376,22 @@ def _load_progress(path: Path, tag: str) -> dict[str, dict]:
     return out
 
 
+# Step 36 ablation: which parts of the position guidance are on. Default = the final guidance (v8).
+#   place        carry the held object to just above the place when the place skill starts
+#   held         camera "is it really in the hand?" before carrying; else back to the pick skill (re-grasp)
+#   release      open the gripper when it is right above the place and the policy hesitates / wants to carry it away
+#   rebind_obj   before a pick chunk: heading for ANOTHER object -> move above the instructed one
+#   rebind_place before a place chunk: carrying it away (> 6 cm) -> bring it back above the place
+#   slip         camera check after every carrying chunk: slipped out -> re-grasp
+#   turn         re-grasp of a box: turn the hand across its short side (camera shape)
+#   lift         gripped but not lifted at the carry check -> lift it 5 cm first (tried in v9, not in the final)
+GUIDE_PARTS_DEFAULT = "place,held,release,rebind_obj,rebind_place,slip,turn"
+
+
+def guide_parts() -> set[str]:
+    return set(os.environ.get("ITA_GUIDE_PARTS", GUIDE_PARTS_DEFAULT).split(","))
+
+
 def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool = True,
                  max_steps: int | None = None, log=print, progress: str | Path | None = None,
                  tag: str = "") -> list[Episode]:
@@ -376,6 +402,7 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
     killed by a crash, a restart or a sleeping laptop continues where it stopped when it is started again."""
     queue = list(episodes)
     done_eps: list[Episode] = []
+    P = guide_parts()
     pfile = None
     if progress is not None:
         progress = Path(progress)
@@ -423,6 +450,119 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
             active[w] = {"ep": ep, "hist": workers[w].recv()["hist"]}
             ep.extra["states"] = [active[w]["hist"][-1]["state"]]                # arm state at the start
             policy.start_episode(w, ep.instruction)
+            if ep.extra.get("guide"):                     # Step 36: one camera look: where is every object?
+                workers[w].send("scan", None)
+                g = ep.extra["guide"]
+                g["refs"] = workers[w].recv()["objects"]
+                g["pos_pick"] = (g["refs"].get(g["obj"]) or [None])[:3] if g["refs"].get(g["obj"]) else None
+
+    def guide_now(w: int, mode: str) -> bool:
+        """Step 36: camera-located position guidance (fix WHERE); returns True if the task is already done."""
+        st, ep = active[w], active[w]["ep"]
+        g = ep.extra["guide"]
+        name = g["obj"] if mode == "pick" else g["place"]
+        ref = (g.get("refs") or {}).get(g["obj"])
+        z0 = ref[3] if ref is not None and len(ref) > 3 else None      # its BOTTOM height before the grasp
+        workers[w].send("guide", (name, mode, g["obj"], z0))
+        r = workers[w].recv()
+        st["hist"] = r["hist"]
+        ep.steps += r["steps"]
+        ep.extra["states"].append(r["state"])
+        g.setdefault("log", []).append([mode, ep.steps, r["pos"] is not None, r.get("reached"),
+                                        "not_held" if r.get("not_held") else ""])
+        g["last"] = ep.steps
+        if r.get("not_held"):                     # the grasp failed: back to the pick skill, above the object again
+            g["retries"] = g.get("retries", 0) + 1
+            for k in ("phase", "grasp_z", "grasp_step", "last_z"):
+                ep.extra.pop(k, None)
+            g["n_place"] = 0
+            if g["retries"] <= 3:
+                return guide_now(w, "pick")
+            return bool(r["done"])
+        g[f"n_{mode}"] = g.get(f"n_{mode}", 0) + 1
+        g[f"pos_{mode}"] = r["pos"]
+        if mode == "place" and g.get("n_place", 0) == 1:          # first carry of this grasp: (re)start the timer
+            g["place_goal"], g["hover_since"] = r.get("goal"), None
+        return bool(r["done"])
+
+    def wrong_object(w: int, a: np.ndarray) -> bool:
+        """Step 36, BEFORE a chunk is executed (pick skill, gripper open): does the chunk end at ANOTHER object than
+        the instructed one (semantic rebinding as in ReGuide)? Endpoint = hand + sum of the chunk's position deltas."""
+        ep = active[w]["ep"]
+        g = ep.extra["guide"]
+        if "rebind_obj" not in P:
+            return False
+        if ep.extra.get("phase", 0) != 0 or g.get("n_pick", 0) >= 4 or not g.get("pos_pick"):
+            return False
+        a = np.asarray(a)
+        if (a[:, 6] > 0).any():                                   # closing: it is already grasping something
+            return False
+        hand = np.asarray(ep.extra["states"][-1][:3])
+        end = hand[:2] + a[:, :2].sum(0) * 0.05                   # OSC: action 1 = 5 cm per step
+        d_right = np.linalg.norm(end - np.asarray(g["pos_pick"][:2]))
+        d_wrong = min([np.linalg.norm(end - np.asarray(p[:2])) for n, p in g["refs"].items() if n != g["obj"]]
+                      or [np.inf])
+        return d_wrong < 0.06 and d_right > 0.08
+
+    def wrong_place(w: int, a: np.ndarray) -> bool:
+        """Step 36, BEFORE a chunk (place skill, after the first carry, still holding): would the chunk take the held
+        object more than 6 cm away from the instructed place (e.g. back to its habitual place)? Then it is not
+        executed and the object is brought back above the place (post-hand-back assistance, max 4 times)."""
+        ep = active[w]["ep"]
+        g = ep.extra["guide"]
+        if ep.extra.get("phase", 0) < 1 or not g.get("pos_place") or not (1 <= g.get("n_place", 0) < 5):
+            return False
+        a = np.asarray(a)
+        if a[0, 6] <= 0:                                          # not holding any more (already released)
+            return False
+        hand = np.asarray(ep.extra["states"][-1][:3])
+        # where the hand is when it opens (or at the end): releasing next to the place is blocked as well
+        k = int(np.argmax(a[:, 6] <= 0)) if (a[:, 6] <= 0).any() else len(a)
+        end = hand[:2] + a[:k, :2].sum(0) * 0.05
+        return np.linalg.norm(end - np.asarray(g["pos_place"][:2])) > 0.06
+
+    def maybe_guide(w: int, a: np.ndarray) -> bool:
+        """AFTER a chunk: when the place skill starts, carry the held object to just above the instructed place;
+        re-guide (max 2 extra times) when the hand drifts > 5 cm away from it while still holding."""
+        ep = active[w]["ep"]
+        g = ep.extra["guide"]
+        phase, hand = ep.extra.get("phase", 0), np.asarray(ep.extra["states"][-1][:3])
+        closed = bool(np.asarray(a)[-1, 6] > 0)
+        if phase >= 1 and g.get("place") and g.get("n_place", 0) == 0 and "place" in P:
+            return guide_now(w, "place")
+        if phase >= 1 and closed and g.get("n_place", 0) >= 1:   # carrying: did it slip out? (camera, every chunk)
+            h = {"held": True}
+            if "slip" in P:
+                workers[w].send("held", None)
+                h = workers[w].recv()
+            if not h["held"]:
+                g.setdefault("log", []).append(["slipped", ep.steps])
+                g["retries"] = g.get("retries", 0) + 1
+                for k in ("phase", "grasp_z", "grasp_step", "last_z"):
+                    ep.extra.pop(k, None)
+                g["n_place"] = 0                                  # carry again after the new grasp
+                if g["retries"] <= 3:
+                    return guide_now(w, "pick")
+                return False
+            # release help: held right above the place (2-3 cm) for >= 24 steps without opening -> open the gripper
+            pg = g.get("place_goal") if "release" in P else None
+            if pg is not None and np.linalg.norm(hand[:2] - np.asarray(pg[:2])) < 0.03 and hand[2] < pg[2] + 0.03:
+                if g.get("hover_since") is None:
+                    g["hover_since"] = ep.steps
+                elif ep.steps - g["hover_since"] >= 24:
+                    workers[w].send("release", None)
+                    r = workers[w].recv()
+                    st = active[w]
+                    st["hist"] = r["hist"]
+                    ep.steps += r["steps"]
+                    ep.extra["states"].append(r["state"])
+                    g.setdefault("log", []).append(["release", ep.steps])
+                    g["hover_since"] = None
+                    g["released"] = g.get("released", 0) + 1
+                    return bool(r["done"])
+            else:
+                g["hover_since"] = None
+        return False
 
     try:
         start(list(range(len(workers))))
@@ -433,12 +573,42 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
                 actions = policy.act_slots(ids, instr)
             else:
                 actions = policy.act([active[w]["hist"] for w in ids], instr)
+            rebind = {w for w, a in zip(ids, actions) if active[w]["ep"].extra.get("guide") and wrong_object(w, a)}
+            def near_goal(w):
+                g = active[w]["ep"].extra["guide"]
+                pg, hand = g.get("place_goal"), np.asarray(active[w]["ep"].extra["states"][-1][:3])
+                return pg is not None and np.linalg.norm(hand[:2] - np.asarray(pg[:2])) < 0.03 and hand[2] < pg[2] + 0.03
+            replace = {w for w, a in zip(ids, actions) if w not in rebind and active[w]["ep"].extra.get("guide")
+                       and wrong_place(w, a) and (("release" in P and near_goal(w)) or "rebind_place" in P)}
+            rebind |= replace
             for w, a in zip(ids, actions):
-                workers[w].send("step", a)
+                if w not in rebind:
+                    workers[w].send("step", a)
             finished = []
             for w, a in zip(ids, actions):
-                r, st = workers[w].recv(), active[w]
+                st = active[w]
                 ep = st["ep"]
+                if w in rebind:                          # Step 36: heading for another object / place -> back
+                    g = ep.extra["guide"]
+                    pg, hand = g.get("place_goal"), np.asarray(ep.extra["states"][-1][:3])
+                    if w in replace and "release" in P and near_goal(w):
+                        # right above the place and the model wants to carry it away: release it HERE
+                        workers[w].send("release", None)
+                        rr = workers[w].recv()
+                        st["hist"] = rr["hist"]
+                        ep.steps += rr["steps"]
+                        ep.extra["states"].append(rr["state"])
+                        g.setdefault("log", []).append(["release", ep.steps])
+                        g["released"] = g.get("released", 0) + 1
+                        done = bool(rr["done"])
+                    else:
+                        done = guide_now(w, "place" if w in replace else "pick")
+                    limit = max_steps or MAX_STEPS.get(ep.suite, 300)
+                    if not done and ep.steps < limit:
+                        continue
+                    r = {"done": done, "hist": st["hist"], "steps": 0, "state": ep.extra["states"][-1]}
+                else:
+                    r = workers[w].recv()
                 st["hist"] = r["hist"]
                 ep.steps += r["steps"]
                 if ep.watch is not None:
@@ -450,6 +620,9 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
                 if ep.extra.get("plan"):
                     advance_plan(ep, np.asarray(a)[: r["steps"]] if r["steps"] else np.asarray(a),
                                  ep.extra["states"][-1])
+                if ep.extra.get("guide") and not r["done"] and r["hist"] is not None:
+                    if maybe_guide(w, np.asarray(a)[: r["steps"]] if r["steps"] else np.asarray(a)):
+                        r["done"] = True
                 limit = max_steps or MAX_STEPS.get(ep.suite, 300)
                 if r["done"] or ep.steps >= limit:
                     ep.success = r["done"]
@@ -462,7 +635,8 @@ def run_episodes(policy, episodes: list[Episode], n_workers: int = 8, flip: bool
                                                 "steps": int(ep.steps),
                                                 "watch_hit": ep.extra.get("watch_hit"),
                                                 "switches": ep.extra.get("switches"),
-                                                "obj_lift": ep.extra.get("obj_lift")}) + "\n")
+                                                "obj_lift": ep.extra.get("obj_lift"),
+                                                "guide": (ep.extra.get("guide") or {}).get("log")}) + "\n")
                         pfile.flush()
                         os.fsync(pfile.fileno())
                     finished.append(w)

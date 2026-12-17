@@ -97,7 +97,7 @@ if __name__ == "__main__":
     cache = Path(os.path.expanduser(load_config()["data"]["cache_dir"]))
     plan = json.load(open(args.plan))
     meta_path = cache / "generated.json"
-    have = {int(f.stem[2:]) for f in (cache / "episodes").glob("ep2[0-9][0-9][0-9][0-9].npz")}
+    have = {int(f.stem[2:]) for f in (cache / "episodes").glob("ep[2-9][0-9][0-9][0-9][0-9].npz")}
     from transformers import AutoModel                 # download DINOv2 once, before the workers start
     AutoModel.from_pretrained(load_config()["encoders"]["vision"])
     jobs = []
@@ -115,7 +115,7 @@ if __name__ == "__main__":
             pass
     # The list of generated episodes is rebuilt from the files themselves (each one stores its own metadata).
     eps = []
-    for f in sorted((cache / "episodes").glob("ep2[0-9][0-9][0-9][0-9].npz")):
+    for f in sorted((cache / "episodes").glob("ep[2-9][0-9][0-9][0-9][0-9].npz")):
         with np.load(f) as z:
             eps.append({"episode": int(z["episode_index"]), "row": int(z["task_index"]), "text": str(z["text"]),
                         "combo": str(z["combo"]), "T": int(len(z["action"])), "t_lift": int(z["t_lift"])})
