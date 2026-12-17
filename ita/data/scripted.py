@@ -107,6 +107,9 @@ class ScriptedPickPlace:
         out["actions"].append(a.astype(np.float32))
         self.sim._cameras(self.record)
         self.sim.obs, _, done, _ = self.sim.env.step(a.astype(np.float64).tolist())
+        hook = getattr(self.sim, "on_guide_step", None)          # Step 36: the live app draws the helper's moves
+        if hook is not None:
+            hook()
         return bool(done)
 
     def move(self, target: np.ndarray, R_goal: np.ndarray, grip: float, out: dict, tol: float = 0.006,

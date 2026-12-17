@@ -4,7 +4,19 @@ Every experiment we ran, with its setup, exact command, result, and output files
 be written from this file alone. Negative and inconclusive results are included. Numbers are copied from the
 `results.json` files listed in each entry.
 
-> Last updated: 11 Dec 2026 (Phase 4 done, §9; Phase 5 started: language robustness, §10)
+> Last updated: 17 Dec 2026 (all phases done; final model §11 Step 35, camera helper §12, V10 / V11 §13–14)
+
+## Final results (17 Dec 2026)
+
+| System | 40 tasks | LIBERO-90 | 9 held-out new object → place commands (report / decision starts) |
+|---|---|---|---|
+| Phase 5 (`regression_lang_all90`) | 87.1 % | 90.3 % | 0.6 % |
+| **Final model** (`regression_avg_v4a_a70` = 0.3 × Phase 5 + 0.7 × fine-tuned v4a epoch 4) | **85.25 %** | **89.8 %** | **37.2 % / 38.9 %** |
+| Final model + camera helper, 3 rules (place, held check, release) | 85.25 % (off) | 89.8 % (off) | **67.2 % / 66.1 %** |
+| Final model + camera helper, 6 rules | 85.25 % (off) | 89.8 % (off) | 67.8 % / 68.9 % |
+
+Path: §11 Steps 28–35 (skills, generated demonstrations, contrast pairs, weight averaging), §12 Step 36 (camera
+helper, failure analyses, ablation). Variants that did not beat the final model: Steps 35c–i and §13–14.
 
 ---
 
@@ -1482,3 +1494,230 @@ More epochs did not hurt after mixing (unlike round 2) but did not break the pla
 **Complete table of the best one-model candidate (v4a α 0.7):** Spatial 84.5 · Object 99.0 · Goal 92.5 · Long 65.0 →
 40 tasks **85.25 %** · LIBERO-90 **89.8 %** · held-out new combinations **37.2 %** (0–19) / 38.9 % (20–39).
 Phase 5: 87.1 % · 90.3 % · 0.6 %.
+
+### Step 35h–i — weak old tasks and the BIG skill-data run (16 Dec, from 16:28)
+
+**v8 (stopped before results, user decision):** the final model's 18 weak trained tasks (≤ 70 %: 5 Long, 2 Spatial,
+1 Goal, 10 LIBERO-90; `~/logs/weak_tasks.txt`) ×3 (`--oversample-weak`), everything else as v7. Stopped at 16:30 to agree
+on one plan instead of more small screens.
+
+**v9 — agreed plan (one change, one test round).** The 9 earlier variants (mixes, soups, contrast strength, epochs,
+guidance, targeted parts with ~22 demos per move) all gave 34–39 %. Untested: MANY more samples per weak PLACE skill with
+MANY different objects in MANY rooms, so that "place it on the stove / plate / cabinet" stops depending on the object
+and the room (the shortcut seen in the failure videos).
+- Rooms: 4 more copies of every LIBERO scene with random extra objects (`25_augment_scenes.py --first-variant 2`,
+  `outputs/compose/scenes_v9`) → ~140 rooms.
+- Data: every doable object → stove / plate / cabinet top in all rooms (`21_compose_candidates.py`, ITA_TARGETS),
+  never a test (object type, place type) pair or sentence (`~/logs/plan_v9.py`), ~2600 demos (ids ep30000+).
+- **Old data protected:** all human demos ×2 (`--oversample-human 2`, keeps generated frames at about the v4a share),
+  Long ×3, the 18 weak old tasks ×3, contrast / targeted ×1; fine-tuned from Phase 5 (4 epochs), mixed α 0.7 / 0.6.
+- **Decision rule fixed in advance:** screen held-out on starts 20–39; only if > 42 %: full tests on the report starts
+  (held-out 0–19, 4 suites, LIBERO-90); it replaces the final model only if new > 42 % AND 40 tasks ≥ 85 % AND
+  LIBERO-90 ≥ 88 %. Otherwise experiments stop and the v4a α 0.7 mix stays final.
+- Tests run 2 at a time when ≥ 30 GB RAM is free (independent episodes, deterministic policy: same results).
+
+**v9 result (16 Dec, 19:27).** Data: 92 new rooms (`outputs/compose/scenes_v9`), 159 new doable placements; plan 200
+placements on the stove (59, 10 object types) / plate (61, 9) / cabinet top (80, 11), 13 demos each → **2492 demos**
+(6760 generated in total). Training: human ×2 + Long ×3 + 17 weak old tasks ×3 (one weak sentence removed: wording
+differed from the bank) → human ≈ 58 % of each 5.55 M-sample epoch; val L1 0.0962 after 4 epochs.
+
+| Mix | Held-out new, starts 20–39 |
+|---|---|
+| v4a α 0.7 (final) | **38.9 %** |
+| v9 α 0.7 | 35.6 % (cookie box → stove 5, pudding → plate 5, ketchup 15, mug 100, white mug 50, book 65) |
+| v9 α 0.6 | 36.1 % |
+
+By the rule fixed in advance (> 42 %) v9 is not tested further and **the v4a α 0.7 mix stays the final model**.
+**Conclusion of Steps 34–35:** data was the first bottleneck (0.6 % → 37 % with generated demos and contrast pairs);
+afterwards 2–3× more data (v5 … v9, up to 10× per weak place skill in 138 rooms), other mixes, more epochs and test-time
+guidance all stay at 34–39 %. The remaining limit is the model: one global DINOv2 vector per image (no explicit
+"where is the plate"), one network for all skills (object + room shortcuts, e.g. pudding put NEXT TO the plate), an L1
+head that averages between possible places, and motion precision (tall bottle falls, cookie box grasp).
+Future work: spatial image features (patch tokens), modular / object-centric skills, target-location inputs.
+
+## 12. Step 36 — camera position guidance around the final model ("fix WHERE, keep HOW"), 16–17 Dec
+
+**Why.** Literature check (2026, LIBERO compositional tests): large VLAs also fail on new object → place pairs
+(OpenVLA-OFT 14 %, π0.5 39 %, GR00T 13 % vs ~95 % on trained tasks; "vision shortcut"). ReGuide (arXiv 2609.38616):
+policies keep HOW (grasp / release skill) but err in WHERE; a training-free wrapper that moves the arm to the right
+pre-contact pose (object / destination located by perception) takes π0.5 from 39.0 % to 94.5 %. Our videos show the
+same failure (object lifted 19/20, put NEXT TO the plate / back into the bowl). Other options read: CRAFT (counterfactual
+skill alignment, arXiv 2610.00524), ACT-VLA (recombined synthetic data, 2607.00351), object-centric slots + goal token
+(2607.09825).
+
+**What (no training; the final model's weights unchanged).**
+- `ita/eval/perception.py`: one picture of the fixed front camera with depth + object masks → 3D points (pinhole model,
+  camera pose / field of view) → object position = median of its points, top = high percentile; a stove's "cook region"
+  uses its burner part. Masks come from the simulator renderer (stand-in for a text-prompted detector such as
+  GroundingDINO + SAM); NO simulator object positions are used. Accuracy on the 9 held-out scenes: objects 1–2 cm,
+  plate 0.2–0.4 cm, stove 1.4–2.2 cm, cabinet / shelf top ~7 cm (visible top centre), caddy compartments not separable
+  (one mask) → no place guidance for compartments.
+- `LiberoSim.guide / scan / held_check` + rollout loop (`--guide` in `24_compose_test_v2.py`, 2-skill commands only):
+  1. scan: camera positions of all objects (no arm motion);
+  2. pick: before each chunk, if its endpoint would reach ANOTHER object (< 6 cm) instead of the instructed one → move
+     above the instructed object instead (semantic rebinding);
+  3. when the place skill starts: check with the camera that the object is lifted and next to the hand; if not → back
+     to the pick skill above the object (up to 3 re-grasps); else carry it to just above the place (object bottom ~4 cm
+     over the surface, path up–across–down), checking every 8 steps that it is still in the hand (slip → re-grasp);
+  4. place: before each chunk, a chunk that would take / release the held object > 6 cm from the place is not
+     executed; the object is brought back above the place (max 4); after each chunk a camera check for slips.
+- The old tasks run without guidance: re-run of LIBERO-Goal with the new code = 92.5 %, 0 of 200 episodes different.
+
+**Development runs (held-out, decision starts 20–23, 36 episodes each):** model alone 38.9 % (on 20–39) · move to the
+object first 44 % (18 ep.) · rebinding + low place 50.0 % · + held check / re-grasp 61.1 % · + burner / cabinet-part
+change 52.8 % (the cabinet's "cabinet_top" body is its top DRAWER: reverted) · + place rebinding 58.3 % · + block
+off-target releases 61.1 % · + slip checks (centre distance: false alarms on the long book, 50.0 %) · **+ slip checks
+with nearest-part distance 63.9 %** (wine bottle → plate 4/4, pudding → cabinet 4/4, mug 4/4, book 4/4, ketchup 3/4,
+cookie box / cream cheese / pudding → plate / white mug 1/4).
+**Full evaluation (9 held-out commands × 20 starts, 2 skills):**
+
+| Held-out command | Final model alone (0–19) | **+ guidance (report 0–19)** | + guidance (decision 20–39) |
+|---|---|---|---|
+| wine bottle → plate | 15 % | **85 %** | 75 % |
+| black book → top of shelf | 70 % | **100 %** | 100 % |
+| yellow-white mug → left compartment | 90 % | **90 %** | 90 % |
+| white mug → back compartment | 55 % | **60 %** | 80 % |
+| ketchup → plate | 10 % | **55 %** | 55 % |
+| pudding → top of cabinet | 15 % | **55 %** | 40 % |
+| cream cheese → stove | 80 % | **55 %** | 60 % |
+| pudding → plate | 0 % | **40 %** | 15 % |
+| cookie box → stove | 0 % | **25 %** | 20 % |
+| **All** | **37.2 %** | **62.8 %** (113/180) | **59.4 %** (107/180) |
+| object really lifted | 124/180 | 165/180 | 157/180 |
+
+**Result.** With the same network (weights unchanged) plus camera position guidance, held-out new combinations rise
+from 37.2 % to **62.8 %** (report starts; 59.4 % on the decision starts); every command that was at 0–15 % now succeeds
+(wine bottle 85 %, ketchup 55 %, pudding → cabinet 55 %, pudding → plate 40 %, cookie box 25 %). Only cream cheese →
+stove drops (80 → 55 %): the camera's stove place point sometimes disagrees with the place the policy would choose.
+Old tasks are unaffected by construction (guidance only for new 2-skill commands; Goal re-run identical).
+**Honest scope:** a system (learned policy + perception + guidance), not a new network; object masks come from the
+simulator renderer (a real robot would need a text-prompted detector, e.g. GroundingDINO + SAM; ReGuide reports
+87.5 % in simulation with detector masks and 15 → 90 % on a real xArm6); object / place names come from the test
+definition (a real system would parse them from the sentence).
+
+**Step 36b — failure analysis of the guided run (140 failures of 360) and three fixes (17 Dec).**
+Failures: 54 % "lifted and carried but not released on the place in time" (the policy hovers above the place holding
+the object, or tries to carry it to its habitual place: pudding → plate 21, cookie box 22, ketchup 12, white mug 11),
+27 % never lifted (pudding in kitchen 10: 21/40), 19 % timeout after re-grasps (false "not held" alarms on tall boxes
+whose top hides behind the gripper; Spatial has the shortest limit, 220 steps).
+Fixes: (A) release help — when the held object is right above the place (< 3 cm, hand < 3 cm above the carry pose)
+and the policy either hesitates ≥ 24 steps or wants to carry it away, the gripper is opened there (`LiberoSim.release`);
+(B) before a re-grasp the hand is turned across the box's short side (camera: principal axes of its top face,
+`perception.object_shape`; round / hollow objects not turned); (C) "held" = nearest visible part < 4 cm from the hand
+AND its BOTTOM above its bottom before the grasp (+1.5 cm). Dev run (starts 20–23): 66.7 % (release never triggered:
+the place rebinding reset its timer) → 77.8 % (release instead of rebinding when already above the place; 8 releases).
+
+**Full evaluation, guidance v8 (A+B+C):**
+
+| Held-out command | model alone (0–19) | guidance v7 (0–19) | **guidance v8 (report 0–19)** | v8 (decision 20–39) |
+|---|---|---|---|---|
+| wine bottle → plate | 15 | 85 | **95** | 80 |
+| black book → shelf | 70 | 100 | **95** | 100 |
+| yellow-white mug → left compartment | 90 | 90 | **100** | 90 |
+| white mug → back compartment | 55 | 60 | **65** | 65 |
+| ketchup → plate | 10 | 55 | **65** | 70 |
+| pudding → top of cabinet | 15 | 55 | **60** | 45 |
+| cream cheese → stove | 80 | 55 | **50** | 65 |
+| cookie box → stove | 0 | 25 | **40** | 70 |
+| pudding → plate | 0 | 40 | **40** | 35 |
+| **All** | **37.2 %** | 62.8 % | **67.8 %** (122/180) | **68.9 %** (124/180) |
+
+Release help used in 37 / 47 episodes. Remaining limits: pudding in kitchen 10 is lifted in only 9–12 of 20
+(grasp), pudding → plate is lifted 20/20 but placed in 35–40 % (released at the plate's edge / slides off),
+cream cheese → stove 50–65 %.
+
+**Step 36c — second failure analysis (v8, 114 failures of 360) and fixes a / b / c (17 Dec).**
+Failures of v8: 39 never lifted (pudding kitchen 10: 19, ketchup 11), 38 timeouts after re-grasps (the carry-start
+"held" check fired BEFORE the policy lifted the gripped object; the re-grasp opened the gripper and dropped it: 59 such
+events in 17 failed cream cheese runs), 30 lifted but not released in time (white mug → compartment 13: no place
+guidance for compartments; pudding → plate 13), 22 slips of the pudding.
+Fixes tried: (a) gripped but not lifted → the helper lifts it 5 cm (gripper closed) and checks again; (b) slower carry
+(speed 0.35); (c) caddy compartments from the camera: caddy centre + the compartment's fixed offset in the caddy frame
+(object geometry), orientation = camera long axis snapped to a right angle, left/right ambiguity resolved by the
+"caddy faces the robot" prior of the study scenes — accuracy 0.3–2.2 cm (was 4–14 cm).
+Dev (starts 20–23): a+b+c 66.7 % (b: carries end after the 220-step Spatial limit, cookie box 75 → 25 %; c: low guided
+releases land on the narrow compartment walls, white mug 50 → 0 %) → b and c removed → a only 75.0 %.
+Full: **v9 (= v8 + a): 68.9 % (0–19) / 65.6 % (20–39)** vs v8 67.8 / 68.9 → no gain (within noise). By the decision
+starts **v8 stays the final guidance** (67.8 % report). Conclusion: the guidance is at ~68 %; the remaining failures
+are the policy's own (grasp of the pudding in kitchen 10, "next to the plate" placement, cream cheese placement);
+further gains need a better policy (target-position input, CRAFT-style counterfactual training), not more rules.
+
+**Step 36d — ablation: how many helper parts are needed? (17 Dec, 22:09–22:30)**
+Switch `ITA_GUIDE_PARTS` (`ita/eval/rollout.py`, default = the full v8 guidance). Same model, same test (9 held-out
+commands × 20 starts, both start sets).
+
+| Configuration | parts | report (0–19) | decision (20–39) |
+|---|---|---|---|
+| model alone | – | 37.2 % | 38.9 % |
+| **A** | place (carry low above the place) | **58.9 %** | **58.9 %** |
+| **B (minimal)** | place + held check / re-grasp + release help | **67.2 %** | **66.1 %** |
+| C (full, v8) | + wrong-object rebinding, place rebinding, slip checks, hand turn | 67.8 % | 68.9 % |
+
+Per command (report starts) A / B / C: cream cheese → stove 75 / 70 / 50, wine bottle → plate 70 / 90 / 95, cookie box →
+stove 20 / 25 / 40, pudding → cabinet 85 / 95 / 60, yellow-white mug 100 / 100 / 100, pudding → plate 35 / 30 / 40,
+ketchup → plate 10 / 65 / 65, white mug → compartment 60 / 65 / 65, book → shelf 75 / 65 / 95.
+**Reading:** one rule (carry to just above the place) gives ~22 of the 31 points; three rules give ~30; the last three
+parts add ~1–3 points and trade between commands (they disturb the pudding grasp in kitchen 10 and the cream cheese,
+help the cookie box and the book). **Recommended for the presentation: B — model + 3 simple rules, 67.2 %.**
+
+## 13. V10 — training the placement skill from a lower lift (17 Dec 2026)
+
+We tested whether cutting scripted demonstrations at the same point as human demonstrations improves new
+combinations. We kept the existing two-skill inference logic and disabled camera guidance for every test.
+The comparison uses the saved v4a 70% model and its recorded outcomes on the same nine commands and starts.
+
+The V10 label script applies the human segmentation rule (3 cm hand rise, 5 to 25 frames after closure)
+to the original 3,047 generated demonstrations. The boundary moved earlier in 3,044, later in two and
+stayed unchanged in one. Median hand rise changed from 14.27 to 3.38 cm, a median shift of 15 frames earlier.
+The original cache was left intact. The training and validation split matched v4a byte for byte, with identical
+text, vectors and masks for the 237 original language rows.
+
+Run `bash scripts/run_v10.sh` from the project root in the lab environment with the original v4a split present.
+We fine-tuned Phase 5 for four epochs (31.5 min, seed 42, batch 256, lr 3e-5, Long ×3, generated ×1) and
+combined 70% of epoch four with 30% of Phase 5. The separate server checkpoint is `~/ita/outputs/v10/avg70/best.pt`.
+The two evaluation runs took 5.2 and 5.5 minutes. Use `python scripts/29_compare_v10.py` for paired results.
+
+| Starts | Original | V10 | Gained | Lost | Lifts, original → V10 |
+|---|---:|---:|---:|---:|---:|
+| 0–19 | 67/180 (37.2%) | 66/180 (36.7%) | 15 | 16 | 124 → 123 |
+| 20–39 | 70/180 (38.9%) | 61/180 (33.9%) | 8 | 17 | 123 → 129 |
+| Combined | 137/360 (38.1%) | 127/360 (35.3%) | 23 | 33 | 247 → 252 |
+
+Success among episodes where the target rose more than 3 cm fell from 137/247 (55.5%) to 127/252 (50.4%).
+Both models lifted the white mug 40 times, yet successful placements fell from 27 to 19. Both lifted the
+pudding 40 times on the plate command and completed zero. The paired exact test gives p = 0.229 across
+episodes. This single training run on nine commands gives no evidence of a gain and does not establish a
+general decline. Keep v4a 70%. No old-task retest or V11 run was triggered.
+
+## 14. V11 — naming the object during placement (17 December 2026)
+
+Both variants start independently from Phase 5, using the original v4a training split, original lift cuts,
+3,047 generated demos and the same four-epoch training recipe. Each evaluated V11 model combines 70% of
+epoch four with 30% of Phase 5. Neither variant uses the V10 label change. Training excludes all nine test
+commands and their named placement phrases. Both runs use the same pick instructions, skill switch and
+simulator goals, with camera assistance disabled.
+
+- A uses named placement instructions on all 514,896 training placement frames.
+- B groups segments by object and destination, then assigns about half of each group generic wording
+  using seed 42. This produces 259,669 named frames and 255,227 generic frames.
+- A and B completed 40,848 updates each in 29.8 and 29.6 minutes respectively on ai-lab-0.
+  Final skill validation L1 was 0.09433 and 0.09460. Both variants use named validation placement instructions.
+- The pure V10 comparison uses the final epoch before weight averaging. The original model with named
+  instructions isolates the effect of changing the wording alone. Each model uses the same 360 starts.
+
+| Weights | Placement wording | Starts 0–19 | Starts 20–39 | Combined |
+|---|---|---:|---:|---:|
+| Original v4a 70% | Generic | 67/180 | 70/180 | 137/360 (38.1%) |
+| V10 70% | Generic | 66/180 | 61/180 | 127/360 (35.3%) |
+| Pure V10 | Generic | 43/180 | 48/180 | 91/360 (25.3%) |
+| Original v4a 70% | Named | 28/180 | 37/180 | 65/360 (18.1%) |
+| V11-A 70% | Named | 21/180 | 22/180 | 43/360 (11.9%) |
+
+V11-A lifted the target in 289 of 360 episodes but completed only 43 tasks. Naming the object did not
+improve placement on these unseen combinations. The original model also performed worse with named wording.
+V11-B evaluation with both wordings was launched. Connection to ai-lab-0 was interrupted during evaluation.
+
+Reproduction scripts are `scripts/30_v11_labels.py`, `scripts/run_v11.sh`, `scripts/run_v11_control.sh`
+(default or B_generic) and `scripts/31_compare_v11.py`. Per-run records are under `~/ita/outputs/v11` on
+the server. The verified local archive `outputs/v11/recovery_v11.tar` contains the final and mixed weights,
+training histories and checksums for A and B. Original and V10 backups are unchanged.

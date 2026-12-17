@@ -207,6 +207,160 @@ class LiberoSim:
                 "done": bool(done), "steps": n, "state": obs_to_state(self.obs), "watch_hit": sorted(self.watch_hit),
                 "obj_lift": lift}
 
+    def scan(self) -> dict:
+        """Step 36: one camera picture -> (x, y, z_top) of every movable object (for 'is the policy heading for
+        another object?'), from the front camera only."""
+        from ita.eval.perception import camera_look, locate
+        E = self.env.env
+        look = camera_look(E)
+        out = {}
+        from ita.eval.perception import object_points
+        for n in E.objects_dict:
+            p = locate(E, look, n)
+            if p is not None:
+                pts = object_points(look, n)
+                out[n] = p.tolist() + [float(np.percentile(pts[:, 2], 5))]   # x, y, top, bottom
+        return {"objects": out}
+
+    def held_check(self, name: str | None = None, z0: float | None = None) -> dict:
+        """Step 36: camera only - is `name` still in the hand? Held = its pixels are within 6 cm (x, y) of the hand AND
+        its top is > 2 cm above its top before the grasp (z0, from the first camera look). If the camera sees (almost)
+        none of it (hidden by the gripper), it counts as held: no false alarm."""
+        from ita.eval.perception import camera_look
+        import mujoco
+        name = name or getattr(self, "guide_held", None)
+        z0 = z0 if z0 is not None else getattr(self, "guide_held_z0", None)
+        if name is None:
+            return {"held": True, "visible": False}
+        E = self.env.env
+        look = camera_look(E)
+        M = look["model"]
+        bid = mujoco.mj_name2id(M, mujoco.mjtObj.mjOBJ_BODY, name + "_main")
+        pts = look["points"][look["root"] == bid] if bid >= 0 else np.zeros((0, 3))
+        if len(pts) < 15:
+            return {"held": True, "visible": False}
+        hand = self.obs["robot0_eef_pos"]
+        # nearest visible part of the object (not its centre: a long book is held at one end)
+        near = np.min(np.linalg.norm(pts[:, :2] - hand[:2], axis=1)) < 0.04
+        # lifted = its BOTTOM is higher than before the grasp (z0 = bottom from the first look); the top of a tall box
+        # is partly hidden behind the gripper, the bottom is not
+        lifted = z0 is None or np.percentile(pts[:, 2], 5) > z0 + 0.015
+        return {"held": bool(near and lifted), "visible": True}
+
+    def _carry(self, bot, waypoints: list, R, grip: float, out: dict, check_every: int = 8) -> str:
+        """Drive through waypoints [(target, tol, max_steps)]; while carrying (grip closed) check the object with the
+        camera every `check_every` steps. Returns "reached", "slipped" or "timeout"."""
+        for target, tol, max_steps in waypoints:
+            used = 0
+            while used < max_steps:
+                n0 = len(out["actions"])
+                if bot.move(target, R, grip, out, tol=tol, max_steps=min(check_every, max_steps - used)):
+                    break
+                used += max(1, len(out["actions"]) - n0)
+                if grip > 0 and not self.held_check()["held"]:
+                    return "slipped"
+            else:
+                return "timeout"
+            if grip > 0 and not self.held_check()["held"]:
+                return "slipped"
+        return "reached"
+
+    def guide(self, name: str, mode: str, frames: list | None = None, hover: float = 0.08,
+              carry: float = 0.20) -> dict:
+        """Step 36 (position guidance, after ReGuide, arXiv 2609.38616): fix WHERE, keep HOW.
+        The front camera locates `name` (colour + depth + object mask, ita/eval/perception.py: no simulator positions)
+        and the arm is driven ABOVE it; then the learned policy takes over for the grasp / the release.
+            mode "pick":  gripper open, hand `hover` m above the object's top
+            mode "place": gripper closed (holding), hand at least `carry` m above the place's surface, the held object
+                          centred over it (hand-object offset also seen by the camera)
+        Path: up to a safe height first, then across, then down (no sweeping through objects).
+        Returns the new 2-frame history, the steps used, the located position and success (None if not visible)."""
+        from ita.data.scripted import ScriptedPickPlace, quat_to_mat
+        from ita.eval.perception import camera_look, locate
+        from ita.eval.rollout import guide_parts
+        P = guide_parts()
+        E = self.env.env
+        look = camera_look(E)
+        pos = locate(E, look, name)
+        if pos is None:
+            return {"hist": self.observe_now(), "steps": 0, "pos": None, "done": self.success(),
+                    "state": obs_to_state(self.obs)}
+        # (a slower carry, speed 0.35, was tried: fewer slips but timeouts in the 220-step Spatial suite -> not used)
+        bot = ScriptedPickPlace(self, record=frames is not None)
+        out = {"frames": [], "states": [], "actions": []}
+        p = self.obs["robot0_eef_pos"].copy()
+        R = quat_to_mat(self.obs["robot0_eef_quat"])
+        grip = -1.0 if mode == "pick" else 1.0
+        if mode == "pick":
+            goal = np.array([pos[0], pos[1], pos[2] + hover])
+            from ita.eval.perception import object_shape
+            from ita.data.scripted import rot_z
+            shp = object_shape(look, name) if not any(k in name for k in ScriptedPickPlace.HOLLOW) else None
+            if shp is not None and shp[1] >= 1.3 and "turn" in P:   # a box: fingers across its short side
+                yaw_c = np.arctan2(R[1, 1], R[0, 1]) - np.pi / 2   # current turn of the gripper
+                d = (shp[0] - yaw_c + np.pi / 2) % np.pi - np.pi / 2   # symmetric gripper: smallest turn
+                R = rot_z(d) @ R
+        else:
+            held = getattr(self, "guide_held", None)                    # object in the hand (pick target)
+            off, below = np.zeros(2), None
+            if held is not None:                                         # the camera also sees the held object
+                import mujoco
+                M = look["model"]
+                bid = mujoco.mj_name2id(M, mujoco.mjtObj.mjOBJ_BODY, held + "_main")
+                pts = look["points"][look["root"] == bid] if bid >= 0 else np.zeros((0, 3))
+                z0 = getattr(self, "guide_held_z0", None)                # its top height before the grasp (scan)
+                if len(pts) >= 15:
+                    hp = np.median(pts[:, :2], axis=0)
+                    near = np.min(np.linalg.norm(pts[:, :2] - p[:2], axis=1)) < 0.04   # nearest part, not centre
+                    lifted = z0 is None or np.percentile(pts[:, 2], 5) > z0 + 0.015     # bottom rose (see held_check)
+                    if near and not lifted and "lift" in P:              # gripped but not lifted yet (fix a):
+                        bot.move(p + np.array([0, 0, 0.05]), R, 1.0, out, tol=0.01, max_steps=25)   # lift, keep closed
+                        look = camera_look(E)
+                        pts = look["points"][look["root"] == bid]
+                        p = self.obs["robot0_eef_pos"].copy()
+                        if len(pts) >= 15:
+                            hp = np.median(pts[:, :2], axis=0)
+                            near = np.min(np.linalg.norm(pts[:, :2] - p[:2], axis=1)) < 0.04
+                            lifted = z0 is None or np.percentile(pts[:, 2], 5) > z0 + 0.015
+                    if not (near and lifted) and "held" in P:            # not in the hand: do not carry air
+                        if frames is not None:
+                            frames.extend(np.concatenate([f["scene"], f["wrist"]], axis=1) for f in out["frames"])
+                        return {"hist": self.observe_now(), "steps": len(out["actions"]), "pos": pos.tolist(),
+                                "not_held": True, "done": self.success(), "state": obs_to_state(self.obs)}
+                    if near and lifted:                                  # (without the held check: only if held)
+                        off = p[:2] - hp
+                        below = p[2] - np.percentile(pts[:, 2], 5)      # hand height above the object's bottom
+            # low pre-place pose: the held object's bottom ~4 cm above the place's surface (else `carry` m)
+            z = pos[2] + below + 0.04 if below is not None and 0.0 < below < 0.35 else pos[2] + carry
+            goal = np.array([pos[0] + off[0], pos[1] + off[1], z])
+        safe = max(p[2], goal[2] + (0.08 if mode == "place" else 0.02))
+        res = self._carry(bot, [(np.array([p[0], p[1], safe]), 0.01, 60),
+                                (np.array([goal[0], goal[1], safe]), 0.01, 120),
+                                (goal, 0.008, 60)], R, grip, out)
+        if frames is not None:
+            frames.extend(np.concatenate([f["scene"], f["wrist"]], axis=1) for f in out["frames"])
+        r = {"hist": self.observe_now(), "steps": len(out["actions"]), "pos": pos.tolist(), "goal": goal.tolist(),
+             "reached": res == "reached", "done": self.success(), "state": obs_to_state(self.obs)}
+        if res == "slipped":                       # dropped on the way: tell the caller to pick it up again
+            r["not_held"] = True
+        return r
+
+    def release(self, frames: list | None = None) -> dict:
+        """Step 36 release help: open the gripper where the hand is (the policy hesitated above the place), then lift
+        the open hand 6 cm."""
+        from ita.data.scripted import ScriptedPickPlace, quat_to_mat
+        bot = ScriptedPickPlace(self, record=frames is not None)
+        out = {"frames": [], "states": [], "actions": []}
+        bot.hold(-1.0, 12, out)
+        p = self.obs["robot0_eef_pos"].copy()
+        if not self.success():
+            bot.move(p + np.array([0, 0, 0.06]), quat_to_mat(self.obs["robot0_eef_quat"]), -1.0, out, tol=0.01,
+                     max_steps=20)
+        if frames is not None:
+            frames.extend(np.concatenate([f["scene"], f["wrist"]], axis=1) for f in out["frames"])
+        return {"hist": self.observe_now(), "steps": len(out["actions"]), "done": self.success(),
+                "state": obs_to_state(self.obs)}
+
     def close(self) -> None:
         if self.env is not None:
             self.env.close()

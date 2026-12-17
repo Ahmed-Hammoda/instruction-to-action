@@ -50,12 +50,19 @@ def main():
     p.add_argument("--videos", type=int, default=1)
     p.add_argument("--skills", action="store_true", help="run each command as 'pick up X' then 'place it Y'")
     p.add_argument("--out", default=None)
+    p.add_argument("--name-object", action="store_true", help="V11: include the picked object in the placement skill")
+    p.add_argument("--guide", action="store_true", help="Step 36: camera-located position guidance (fix WHERE): the "
+                   "arm is brought above the instructed object / place, the learned policy grasps / places")
     args = p.parse_args()
+    if args.name_object and not args.skills:
+        p.error("--name-object requires --skills")
 
     cfg = load_config()
     tests = json.load(open(args.plan))["test"]
     label = (Path(args.ckpt).parent.name + ("_skills" if args.skills else "")
              + (f"_init{args.first_init}" if args.first_init else ""))
+    if args.name_object:
+        label += "_named"
     out = Path(args.out or PROJECT_ROOT / "outputs" / "eval" / f"compose2_{label}")
     inits = list(range(args.first_init, args.first_init + args.starts))
     valid = check_start_states(tests, inits)
@@ -70,6 +77,14 @@ def main():
                            goal_state=[[c["pred"], c["object"], c["target"]]])
             if args.skills and plan(c["text"]):
                 e.extra["plan"] = plan(c["text"])
+                if args.name_object:
+                    from ita.data.skills import parse
+                    e.extra["plan"][1::2] = [f"place {obj} {where}" for obj, where in parse(c["text"])]
+            if args.guide:                    # Step 36: camera position guidance (WHERE) around the same policy
+                assert e.extra.get("plan"), "--guide needs --skills"
+                # caddy compartments: the camera finds them (centre + offset, 0.3-2.2 cm), but guided low releases
+                # land on the narrow walls (decision starts: 50 % -> 0 %), so the policy places into compartments itself
+                e.extra["guide"] = {"obj": c["object"], "place": None if "caddy" in c["target"] else c["target"]}
             episodes.append(e)
     print(f"[compose2] {len(tests)} held-out combinations, {len(episodes)} episodes "
           f"(skipped {len(tests) * len(inits) - len(episodes)} that start solved)", flush=True)
@@ -99,6 +114,7 @@ def main():
     total_l = sum(r["object_lifted"] for r in rows)
     print(f"| **All** | | **{total_s}/{total_n} ({total_s / total_n:.1%})** | {total_l}/{total_n} |")
     save_json(out / "results.json", {"ckpt": args.ckpt, "skills": args.skills, "first_init": args.first_init,
+                                     "name_object": args.name_object, "guide": args.guide,
                                      "success_rate": total_s / total_n, "rows": rows,
                                      "minutes": (time.time() - t0) / 60})
     print(f"[compose2] saved {out / 'results.json'} ({(time.time() - t0) / 60:.1f} min)")

@@ -91,6 +91,8 @@ if __name__ == "__main__":
     ap.add_argument("--extra", type=int, default=4, help="extra objects per copy")
     ap.add_argument("--out", default="outputs/compose/scenes")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--first-variant", type=int, default=0, help="Step 35i: number the copies from here (aug2.. keeps "
+                    "the names of earlier copies unique)")
     args = ap.parse_args()
     rng = np.random.default_rng(args.seed)
     out = Path(args.out)
@@ -106,7 +108,7 @@ if __name__ == "__main__":
         block = re.search(r"\(:objects(.*?)\)", text, re.S).group(1)            # "butter_1 butter_2 - butter"
         present = set(re.findall(r"- (\w+)", block))
         pool = [o for o in POOL if o not in present]
-        for v in range(args.variants):
+        for v in range(args.first_variant, args.first_variant + args.variants):
             extra = list(rng.choice(pool, size=min(args.extra, len(pool)), replace=False))
             spots = free_spots(used, len(extra), rng)
             extra = extra[: len(spots)]

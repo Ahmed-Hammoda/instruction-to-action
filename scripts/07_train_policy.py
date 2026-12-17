@@ -134,6 +134,13 @@ def main():
     p.add_argument("--gen", action="store_true", help="Step 34: also train on the generated (scripted) demos of new "
                    "object -> place combinations (<cache>/generated.json, scripts/22_generate_demos.py), with their "
                    "sentences in lang_bank_gen.npz. They only go to TRAINING: validation stays the human demos")
+    p.add_argument("--gen-manifest", type=Path, help="Optional per-run generated demo labels (V10)")
+    p.add_argument("--placement-labels", type=Path, help="V11 placement text by episode/start, alongside bank.npz")
+    p.add_argument("--oversample-human", type=int, default=1, help="Step 35i: ALL human demos (episode id < 20000) "
+                   "appear N times per epoch, so that many generated demos do not outweigh the trained tasks")
+    p.add_argument("--oversample-weak", type=int, default=1, help="Step 35h: the human demos of the tasks listed in "
+                   "--weak-file (one sentence per line, the final model's weak tasks) appear N times per epoch")
+    p.add_argument("--weak-file", default=None)
     p.add_argument("--oversample-contrast", type=int, default=1, help="Step 35d: frames of the contrast-pair demos "
                    "(episodes >= 26000, scripts/26_contrast_pairs.py) appear N times per epoch (on top of --oversample-gen)")
     p.add_argument("--oversample-gen", type=int, default=1, help="Step 34: frames of the generated demos appear N "
@@ -146,6 +153,8 @@ def main():
                    "batches there (lab server, 96 GB GPU: the CPU was the bottleneck). Same samples, same results")
     p.add_argument("--out", default=None)
     args = p.parse_args()
+    if args.placement_labels and not (args.skills and args.gen and args.lang_tokens):
+        p.error("--placement-labels requires --skills --gen --lang-tokens")
 
     cfg = load_config()
     tc, d = cfg["train"], cfg["data"]
@@ -185,7 +194,8 @@ def main():
     else:
         train_ids, val_ids = split_episodes(episodes, task_of, d["val_fraction"], cfg["seed"])
         if args.gen:                                         # Step 34: generated demos, training only
-            gen = json.load(open(Path(os.path.expanduser(d["cache_dir"])) / "generated.json"))["episodes"]
+            manifest = args.gen_manifest or Path(os.path.expanduser(d["cache_dir"])) / "generated.json"
+            gen = json.loads(manifest.read_text())["episodes"]
             train_ids = train_ids + [g["episode"] for g in gen]
             d["generated"] = {"episodes": len(gen), "sentences": len({g["text"] for g in gen})}
             print(f"[gen] + {len(gen)} generated demos ({d['generated']['sentences']} new sentences), training only",
@@ -203,8 +213,11 @@ def main():
     segments, skill_rows = None, None
     if args.lang_tokens or args.lang_aug:                    # Phase 5: instruction variants from the bank
         from ita.data.language import load_bank
-        bank = load_bank(d["cache_dir"], "lang_bank_gen.npz" if args.gen else
-                         "lang_bank_skills.npz" if args.skills else "lang_bank.npz")
+        bank_file = ("lang_bank_gen.npz" if args.gen else
+                     "lang_bank_skills.npz" if args.skills else "lang_bank.npz")
+        if args.placement_labels:
+            bank_file = str(args.placement_labels.resolve().with_name("bank.npz"))
+        bank = load_bank(d["cache_dir"], bank_file)
         cfg["model"]["lang_tokens"] = bool(args.lang_tokens)  # stored in the checkpoint's cfg -> used by the evaluator
         cfg["model"]["lang_max_len"] = bank["max_len"]
         d["lang_aug"] = {"p_orig": args.p_orig if args.lang_aug else 1.0, "variants": int(bank["pooled"].shape[1])}
@@ -222,11 +235,28 @@ def main():
                 segments += [{"episode": g["episode"], "kind": "pick", "text": pick, "start": 0, "end": g["t_lift"]},
                              {"episode": g["episode"], "kind": "place", "text": place, "start": g["t_lift"],
                               "end": g["T"]}]
+        if args.placement_labels:
+            labels = json.loads(args.placement_labels.read_text())
+            named_frames = generic_frames = 0
+            training = set(train_ids)
+            for seg in segments:
+                if seg["kind"] != "place":
+                    continue
+                seg["text"] = labels.pop(f"{seg['episode']}/{seg['start']}")
+                if seg["episode"] in training:
+                    length = seg["end"] - seg["start"]
+                    if seg["text"].startswith("place it "):
+                        generic_frames += length
+                    else:
+                        named_frames += length
+            assert not labels and named_frames
+            d["placement_labels"] = args.placement_labels.stem
+            print(f"[placement] training frames: {named_frames} named, {generic_frames} generic", flush=True)
         row_of = {str(t): r for r, t in enumerate(bank["text"][:, 0])}        # original sentence -> bank row
         skill_rows = {t: row_of[t] for t in {s["text"] for s in segments} if t in row_of}
         missing = {s["text"] for s in segments} - set(skill_rows)
         assert not missing, f"skill sentences not in the bank: {sorted(missing)[:5]}"
-        d["skills"] = {"segments": len(segments), "sentences": len(skill_rows), "bank": "lang_bank_skills.npz"}
+        d["skills"] = {"segments": len(segments), "sentences": len(skill_rows), "bank": Path(bank_file).name}
         print(f"[skills] {len(segments)} skill pieces, {len(skill_rows)} skill sentences (bank rows "
               f"{min(skill_rows.values())}..{max(skill_rows.values())})", flush=True)
     p_orig = d["lang_aug"]["p_orig"] if bank is not None else 1.0
@@ -253,6 +283,23 @@ def main():
     if args.gen and args.oversample_gen > 1:
         train_ds.oversample({g["episode"] for g in gen}, args.oversample_gen)
         print(f"[data] generated frames x{args.oversample_gen}: epoch = {train_ds.epoch_len()} samples", flush=True)
+    if args.oversample_human > 1:
+        train_ds.oversample({e for e in train_ids if int(e) < 20000}, args.oversample_human)
+        print(f"[data] human frames x{args.oversample_human}: epoch = {train_ds.epoch_len()} samples", flush=True)
+    if args.oversample_weak > 1 and args.weak_file:
+        import numpy as np
+        zb = np.load(Path(os.path.expanduser(d["cache_dir"])) / ("lang_bank_gen.npz" if args.gen else "lang_bank.npz"),
+                     allow_pickle=True)
+        row_of = {str(t).strip().lower(): r for r, t in enumerate(zb["text"][:, 0])}
+        weak = [l.strip().lower() for l in open(args.weak_file) if l.strip()]
+        missing = [t for t in weak if t not in row_of]
+        assert not missing, f"weak tasks not in the bank: {missing}"
+        rows = {row_of[t] for t in weak}
+        weak_eps = {e for e in train_ids if e in task_of and task_of[e] in rows}
+        train_ds.oversample(weak_eps, args.oversample_weak)
+        d["weak"] = {"tasks": len(weak), "episodes": len(weak_eps), "factor": args.oversample_weak}
+        print(f"[data] weak tasks x{args.oversample_weak}: {len(weak)} sentences, {len(weak_eps)} human episodes; "
+              f"epoch = {train_ds.epoch_len()} samples", flush=True)
     if args.gen and args.oversample_contrast > 1:
         train_ds.oversample({g["episode"] for g in gen if g["episode"] >= 26000}, args.oversample_contrast)
         print(f"[data] contrast-pair frames x{args.oversample_contrast}: epoch = {train_ds.epoch_len()} samples", flush=True)
@@ -353,7 +400,7 @@ def main():
         "policy": args.policy, "suite": args.suite, "overfit": args.overfit,
         "init_from": args.init_from, "oversample_long": args.oversample_long, "skill_share": args.skill_share, "lr": lr,
         "gen": d.get("generated"), "oversample_gen": args.oversample_gen,
-        "oversample_contrast": args.oversample_contrast,
+        "oversample_contrast": args.oversample_contrast, "weak": d.get("weak"), "oversample_human": args.oversample_human,
         "n_train_episodes": len(train_ids), "n_val_episodes": len(val_ids), "n_params": n_params,
         "best_epoch": best_epoch, "epochs_run": epoch, "train_minutes": (time.time() - t0) / 60,
         "models": {
