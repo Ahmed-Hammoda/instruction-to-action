@@ -1,0 +1,2338 @@
+{
+ "test": [
+  {
+   "scene": "GOAL_KITCHEN",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "cream_cheese_1",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the cream cheese on the stove",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0
+  },
+  {
+   "scene": "GOAL_KITCHEN",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "wine_bottle_1",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the wine bottle on the plate",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0
+  },
+  {
+   "scene": "SPATIAL_KITCHEN",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "cookies_1",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the cookie box on the stove",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0
+  },
+  {
+   "scene": "KITCHEN_SCENE5",
+   "suite": "libero_90",
+   "task": 28,
+   "object": "ketchup_1",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the ketchup on the plate",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0
+  },
+  {
+   "scene": "KITCHEN_SCENE10",
+   "suite": "libero_90",
+   "task": 0,
+   "object": "chocolate_pudding_1",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the chocolate pudding on top of the cabinet",
+   "tries": [
+    1,
+    1,
+    0,
+    1
+   ],
+   "rate": 0.75
+  },
+  {
+   "scene": "LIVING_ROOM_SCENE6",
+   "suite": "libero_10",
+   "task": 6,
+   "object": "chocolate_pudding_1",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the chocolate pudding on the plate",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0
+  },
+  {
+   "scene": "STUDY_SCENE1",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "white_yellow_mug_1",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the yellow and white mug in the left compartment of the caddy",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0
+  },
+  {
+   "scene": "STUDY_SCENE3",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "porcelain_mug_1",
+   "target": "desk_caddy_1_back_contain_region",
+   "pred": "in",
+   "text": "put the white mug in the back compartment of the caddy",
+   "tries": [
+    0,
+    1,
+    1,
+    1
+   ],
+   "rate": 0.75
+  },
+  {
+   "scene": "STUDY_SCENE4",
+   "suite": "libero_90",
+   "task": 86,
+   "object": "black_book_1",
+   "target": "wooden_two_layer_shelf_1_top_side",
+   "pred": "on",
+   "text": "put the black book on top of the shelf",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0
+  }
+ ],
+ "generate": [
+  {
+   "scene": "GOAL_KITCHEN",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "cream_cheese_1",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the cream cheese on the plate",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "key": "GOAL_KITCHEN|put the cream cheese on the plate",
+   "row": 177,
+   "id_base": 0
+  },
+  {
+   "scene": "GOAL_KITCHEN",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "cream_cheese_1",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the cream cheese on top of the cabinet",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "key": "GOAL_KITCHEN|put the cream cheese on top of the cabinet",
+   "row": 178,
+   "id_base": 50
+  },
+  {
+   "scene": "GOAL_KITCHEN",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "cream_cheese_1",
+   "target": "wine_rack_1_top_region",
+   "pred": "on",
+   "text": "put the cream cheese on the wine rack",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "key": "GOAL_KITCHEN|put the cream cheese on the wine rack",
+   "row": 179,
+   "id_base": 100
+  },
+  {
+   "scene": "GOAL_KITCHEN",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "wine_bottle_1",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the wine bottle on the stove",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "key": "GOAL_KITCHEN|put the wine bottle on the stove",
+   "row": 180,
+   "id_base": 150
+  },
+  {
+   "scene": "SPATIAL_KITCHEN",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "cookies_1",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the cookie box on the plate",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "key": "SPATIAL_KITCHEN|put the cookie box on the plate",
+   "row": 181,
+   "id_base": 200
+  },
+  {
+   "scene": "SPATIAL_KITCHEN",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "cookies_1",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the cookie box on top of the cabinet",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "key": "SPATIAL_KITCHEN|put the cookie box on top of the cabinet",
+   "row": 183,
+   "id_base": 250
+  },
+  {
+   "scene": "STUDY_SCENE1",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "white_yellow_mug_1",
+   "target": "desk_caddy_1_right_contain_region",
+   "pred": "in",
+   "text": "put the yellow and white mug in the right compartment of the caddy",
+   "tries": [
+    1,
+    1,
+    0,
+    0
+   ],
+   "rate": 0.5,
+   "key": "STUDY_SCENE1|put the yellow and white mug in the right compartment of the caddy",
+   "row": 184,
+   "id_base": 300
+  },
+  {
+   "scene": "STUDY_SCENE1",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "white_yellow_mug_1",
+   "target": "desk_caddy_1_back_contain_region",
+   "pred": "in",
+   "text": "put the yellow and white mug in the back compartment of the caddy",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "key": "STUDY_SCENE1|put the yellow and white mug in the back compartment of the caddy",
+   "row": 185,
+   "id_base": 350
+  },
+  {
+   "scene": "KITCHEN_SCENE5",
+   "suite": "libero_90",
+   "task": 28,
+   "object": "ketchup_1",
+   "target": "white_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the ketchup on top of the cabinet",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "key": "KITCHEN_SCENE5|put the ketchup on top of the cabinet",
+   "row": 186,
+   "id_base": 400
+  },
+  {
+   "scene": "STUDY_SCENE3",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "red_coffee_mug_1",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the red mug in the left compartment of the caddy",
+   "tries": [
+    1,
+    0,
+    1,
+    0
+   ],
+   "rate": 0.5,
+   "key": "STUDY_SCENE3|put the red mug in the left compartment of the caddy",
+   "row": 187,
+   "id_base": 450
+  },
+  {
+   "scene": "STUDY_SCENE3",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "red_coffee_mug_1",
+   "target": "desk_caddy_1_back_contain_region",
+   "pred": "in",
+   "text": "put the red mug in the back compartment of the caddy",
+   "tries": [
+    1,
+    0,
+    1,
+    0
+   ],
+   "rate": 0.5,
+   "key": "STUDY_SCENE3|put the red mug in the back compartment of the caddy",
+   "row": 188,
+   "id_base": 500
+  },
+  {
+   "scene": "STUDY_SCENE3",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "porcelain_mug_1",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the white mug in the left compartment of the caddy",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "key": "STUDY_SCENE3|put the white mug in the left compartment of the caddy",
+   "row": 189,
+   "id_base": 550
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug0",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "bbq_sauce_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the bbq sauce on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 600,
+   "key": "GOAL_KITCHEN_aug0|put the bbq sauce on top of the cabinet",
+   "row": 190
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug0",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "cream_cheese_1",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the cream cheese on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 650,
+   "key": "GOAL_KITCHEN_aug0|put the cream cheese on the plate",
+   "row": 177
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug0",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "cream_cheese_1",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the cream cheese on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 700,
+   "key": "GOAL_KITCHEN_aug0|put the cream cheese on top of the cabinet",
+   "row": 178
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug0",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "cream_cheese_1",
+   "target": "wine_rack_1_top_region",
+   "pred": "on",
+   "text": "put the cream cheese on the wine rack",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 750,
+   "key": "GOAL_KITCHEN_aug0|put the cream cheese on the wine rack",
+   "row": 179
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug0",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "wine_bottle_1",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the wine bottle on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 800,
+   "key": "GOAL_KITCHEN_aug0|put the wine bottle on the stove",
+   "row": 180
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug1",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "cream_cheese_1",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the cream cheese on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 850,
+   "key": "GOAL_KITCHEN_aug1|put the cream cheese on the plate",
+   "row": 177
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug1",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "cream_cheese_1",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the cream cheese on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 900,
+   "key": "GOAL_KITCHEN_aug1|put the cream cheese on top of the cabinet",
+   "row": 178
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug1",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "cream_cheese_1",
+   "target": "wine_rack_1_top_region",
+   "pred": "on",
+   "text": "put the cream cheese on the wine rack",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 950,
+   "key": "GOAL_KITCHEN_aug1|put the cream cheese on the wine rack",
+   "row": 179
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug1",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "wine_bottle_1",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the wine bottle on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1000,
+   "key": "GOAL_KITCHEN_aug1|put the wine bottle on the stove",
+   "row": 180
+  },
+  {
+   "scene": "KITCHEN_SCENE1_aug0",
+   "suite": "libero_90",
+   "task": 6,
+   "object": "bbq_sauce_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the bbq sauce on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE1_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1050,
+   "key": "KITCHEN_SCENE1_aug0|put the bbq sauce on the plate",
+   "row": 191
+  },
+  {
+   "scene": "KITCHEN_SCENE1_aug0",
+   "suite": "libero_90",
+   "task": 6,
+   "object": "bbq_sauce_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the bbq sauce on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE1_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1100,
+   "key": "KITCHEN_SCENE1_aug0|put the bbq sauce on top of the cabinet",
+   "row": 190
+  },
+  {
+   "scene": "KITCHEN_SCENE2_aug0",
+   "suite": "libero_90",
+   "task": 11,
+   "object": "salad_dressing_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the salad dressing on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE2_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1150,
+   "key": "KITCHEN_SCENE2_aug0|put the salad dressing on the plate",
+   "row": 192
+  },
+  {
+   "scene": "KITCHEN_SCENE2_aug0",
+   "suite": "libero_90",
+   "task": 11,
+   "object": "salad_dressing_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the salad dressing on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE2_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1200,
+   "key": "KITCHEN_SCENE2_aug0|put the salad dressing on top of the cabinet",
+   "row": 193
+  },
+  {
+   "scene": "KITCHEN_SCENE2_aug0",
+   "suite": "libero_90",
+   "task": 11,
+   "object": "alphabet_soup_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the alphabet soup on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE2_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1250,
+   "key": "KITCHEN_SCENE2_aug0|put the alphabet soup on the plate",
+   "row": 194
+  },
+  {
+   "scene": "KITCHEN_SCENE2_aug0",
+   "suite": "libero_90",
+   "task": 11,
+   "object": "alphabet_soup_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the alphabet soup on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE2_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1300,
+   "key": "KITCHEN_SCENE2_aug0|put the alphabet soup on top of the cabinet",
+   "row": 195
+  },
+  {
+   "scene": "KITCHEN_SCENE2_aug1",
+   "suite": "libero_90",
+   "task": 11,
+   "object": "bbq_sauce_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the bbq sauce on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE2_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1350,
+   "key": "KITCHEN_SCENE2_aug1|put the bbq sauce on the plate",
+   "row": 191
+  },
+  {
+   "scene": "KITCHEN_SCENE2_aug1",
+   "suite": "libero_90",
+   "task": 11,
+   "object": "bbq_sauce_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the bbq sauce on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE2_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1400,
+   "key": "KITCHEN_SCENE2_aug1|put the bbq sauce on top of the cabinet",
+   "row": 190
+  },
+  {
+   "scene": "KITCHEN_SCENE2_aug1",
+   "suite": "libero_90",
+   "task": 11,
+   "object": "ketchup_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the ketchup on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE2_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1450,
+   "key": "KITCHEN_SCENE2_aug1|put the ketchup on top of the cabinet",
+   "row": 186
+  },
+  {
+   "scene": "KITCHEN_SCENE3_aug1",
+   "suite": "libero_10",
+   "task": 2,
+   "object": "salad_dressing_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the salad dressing on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE3_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1500,
+   "key": "KITCHEN_SCENE3_aug1|put the salad dressing on the stove",
+   "row": 196
+  },
+  {
+   "scene": "KITCHEN_SCENE5_aug0",
+   "suite": "libero_90",
+   "task": 28,
+   "object": "ketchup_1",
+   "target": "white_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the ketchup on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE5_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1550,
+   "key": "KITCHEN_SCENE5_aug0|put the ketchup on top of the cabinet",
+   "row": 186
+  },
+  {
+   "scene": "KITCHEN_SCENE8_aug0",
+   "suite": "libero_10",
+   "task": 8,
+   "object": "milk_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the milk on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE8_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1600,
+   "key": "KITCHEN_SCENE8_aug0|put the milk on the stove",
+   "row": 197
+  },
+  {
+   "scene": "KITCHEN_SCENE8_aug1",
+   "suite": "libero_10",
+   "task": 8,
+   "object": "wine_bottle_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the wine bottle on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE8_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1650,
+   "key": "KITCHEN_SCENE8_aug1|put the wine bottle on the stove",
+   "row": 180
+  },
+  {
+   "scene": "KITCHEN_SCENE8_aug1",
+   "suite": "libero_10",
+   "task": 8,
+   "object": "orange_juice_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the orange juice on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE8_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1700,
+   "key": "KITCHEN_SCENE8_aug1|put the orange juice on the stove",
+   "row": 198
+  },
+  {
+   "scene": "KITCHEN_SCENE8_aug1",
+   "suite": "libero_10",
+   "task": 8,
+   "object": "salad_dressing_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the salad dressing on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE8_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1750,
+   "key": "KITCHEN_SCENE8_aug1|put the salad dressing on the stove",
+   "row": 196
+  },
+  {
+   "scene": "KITCHEN_SCENE9_aug0",
+   "suite": "libero_90",
+   "task": 40,
+   "object": "alphabet_soup_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the alphabet soup on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE9_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1800,
+   "key": "KITCHEN_SCENE9_aug0|put the alphabet soup on the stove",
+   "row": 199
+  },
+  {
+   "scene": "KITCHEN_SCENE9_aug0",
+   "suite": "libero_90",
+   "task": 40,
+   "object": "alphabet_soup_9",
+   "target": "wooden_two_layer_shelf_1_top_side",
+   "pred": "on",
+   "text": "put the alphabet soup on top of the shelf",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE9_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1850,
+   "key": "KITCHEN_SCENE9_aug0|put the alphabet soup on top of the shelf",
+   "row": 200
+  },
+  {
+   "scene": "LIVING_ROOM_SCENE1_aug1",
+   "suite": "libero_10",
+   "task": 7,
+   "object": "wine_bottle_9",
+   "target": "basket_1_contain_region",
+   "pred": "in",
+   "text": "put the wine bottle in the basket",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/LIVING_ROOM_SCENE1_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1900,
+   "key": "LIVING_ROOM_SCENE1_aug1|put the wine bottle in the basket",
+   "row": 201
+  },
+  {
+   "scene": "LIVING_ROOM_SCENE2_aug1",
+   "suite": "libero_10",
+   "task": 0,
+   "object": "wine_bottle_9",
+   "target": "basket_1_contain_region",
+   "pred": "in",
+   "text": "put the wine bottle in the basket",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/LIVING_ROOM_SCENE2_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 1950,
+   "key": "LIVING_ROOM_SCENE2_aug1|put the wine bottle in the basket",
+   "row": 201
+  },
+  {
+   "scene": "LIVING_ROOM_SCENE6_aug0",
+   "suite": "libero_10",
+   "task": 6,
+   "object": "butter_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the butter on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/LIVING_ROOM_SCENE6_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2000,
+   "key": "LIVING_ROOM_SCENE6_aug0|put the butter on the plate",
+   "row": 202
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug0",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "orange_juice_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the orange juice on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2050,
+   "key": "SPATIAL_KITCHEN_aug0|put the orange juice on the plate",
+   "row": 203
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug0",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "orange_juice_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the orange juice on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2100,
+   "key": "SPATIAL_KITCHEN_aug0|put the orange juice on the stove",
+   "row": 198
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug0",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "ketchup_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the ketchup on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2150,
+   "key": "SPATIAL_KITCHEN_aug0|put the ketchup on top of the cabinet",
+   "row": 186
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug0",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "ketchup_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the ketchup on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2200,
+   "key": "SPATIAL_KITCHEN_aug0|put the ketchup on the stove",
+   "row": 204
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug0",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "bbq_sauce_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the bbq sauce on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2250,
+   "key": "SPATIAL_KITCHEN_aug0|put the bbq sauce on the plate",
+   "row": 191
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug0",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "bbq_sauce_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the bbq sauce on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2300,
+   "key": "SPATIAL_KITCHEN_aug0|put the bbq sauce on the stove",
+   "row": 205
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug1",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "orange_juice_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the orange juice on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2350,
+   "key": "SPATIAL_KITCHEN_aug1|put the orange juice on the plate",
+   "row": 203
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug1",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "orange_juice_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the orange juice on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2400,
+   "key": "SPATIAL_KITCHEN_aug1|put the orange juice on top of the cabinet",
+   "row": 206
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug1",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "orange_juice_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the orange juice on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2450,
+   "key": "SPATIAL_KITCHEN_aug1|put the orange juice on the stove",
+   "row": 198
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug1",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "cookies_1",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the cookie box on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2500,
+   "key": "SPATIAL_KITCHEN_aug1|put the cookie box on the plate",
+   "row": 181
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug1",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "cookies_1",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the cookie box on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2550,
+   "key": "SPATIAL_KITCHEN_aug1|put the cookie box on top of the cabinet",
+   "row": 183
+  },
+  {
+   "scene": "STUDY_SCENE1_aug0",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "wine_bottle_9",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the wine bottle in the left compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE1_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2600,
+   "key": "STUDY_SCENE1_aug0|put the wine bottle in the left compartment of the caddy",
+   "row": 207
+  },
+  {
+   "scene": "STUDY_SCENE1_aug0",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "wine_bottle_9",
+   "target": "desk_caddy_1_back_contain_region",
+   "pred": "in",
+   "text": "put the wine bottle in the back compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE1_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2650,
+   "key": "STUDY_SCENE1_aug0|put the wine bottle in the back compartment of the caddy",
+   "row": 208
+  },
+  {
+   "scene": "STUDY_SCENE1_aug0",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "white_yellow_mug_1",
+   "target": "desk_caddy_1_back_contain_region",
+   "pred": "in",
+   "text": "put the yellow and white mug in the back compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE1_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2700,
+   "key": "STUDY_SCENE1_aug0|put the yellow and white mug in the back compartment of the caddy",
+   "row": 185
+  },
+  {
+   "scene": "STUDY_SCENE1_aug1",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "bbq_sauce_9",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the bbq sauce in the left compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE1_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2750,
+   "key": "STUDY_SCENE1_aug1|put the bbq sauce in the left compartment of the caddy",
+   "row": 209
+  },
+  {
+   "scene": "STUDY_SCENE1_aug1",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "bbq_sauce_9",
+   "target": "desk_caddy_1_back_contain_region",
+   "pred": "in",
+   "text": "put the bbq sauce in the back compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE1_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2800,
+   "key": "STUDY_SCENE1_aug1|put the bbq sauce in the back compartment of the caddy",
+   "row": 210
+  },
+  {
+   "scene": "STUDY_SCENE1_aug1",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "bbq_sauce_9",
+   "target": "desk_caddy_1_front_contain_region",
+   "pred": "in",
+   "text": "put the bbq sauce in the front compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE1_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2850,
+   "key": "STUDY_SCENE1_aug1|put the bbq sauce in the front compartment of the caddy",
+   "row": 211
+  },
+  {
+   "scene": "STUDY_SCENE1_aug1",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "white_yellow_mug_1",
+   "target": "desk_caddy_1_back_contain_region",
+   "pred": "in",
+   "text": "put the yellow and white mug in the back compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE1_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2900,
+   "key": "STUDY_SCENE1_aug1|put the yellow and white mug in the back compartment of the caddy",
+   "row": 185
+  },
+  {
+   "scene": "STUDY_SCENE2_aug0",
+   "suite": "libero_90",
+   "task": 77,
+   "object": "butter_9",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the butter in the left compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE2_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 2950,
+   "key": "STUDY_SCENE2_aug0|put the butter in the left compartment of the caddy",
+   "row": 212
+  },
+  {
+   "scene": "STUDY_SCENE2_aug0",
+   "suite": "libero_90",
+   "task": 77,
+   "object": "butter_9",
+   "target": "desk_caddy_1_back_contain_region",
+   "pred": "in",
+   "text": "put the butter in the back compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE2_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 3000,
+   "key": "STUDY_SCENE2_aug0|put the butter in the back compartment of the caddy",
+   "row": 213
+  },
+  {
+   "scene": "STUDY_SCENE3_aug0",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "milk_9",
+   "target": "desk_caddy_1_right_contain_region",
+   "pred": "in",
+   "text": "put the milk in the right compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE3_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 3050,
+   "key": "STUDY_SCENE3_aug0|put the milk in the right compartment of the caddy",
+   "row": 214
+  },
+  {
+   "scene": "STUDY_SCENE3_aug0",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "porcelain_mug_1",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the white mug in the left compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE3_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 3100,
+   "key": "STUDY_SCENE3_aug0|put the white mug in the left compartment of the caddy",
+   "row": 189
+  },
+  {
+   "scene": "STUDY_SCENE4_aug1",
+   "suite": "libero_90",
+   "task": 86,
+   "object": "bbq_sauce_9",
+   "target": "wooden_two_layer_shelf_1_top_side",
+   "pred": "on",
+   "text": "put the bbq sauce on top of the shelf",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE4_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "rate": 1.0,
+   "id_base": 3150,
+   "key": "STUDY_SCENE4_aug1|put the bbq sauce on top of the shelf",
+   "row": 215
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug0",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "alphabet_soup_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the alphabet soup on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 3200,
+   "key": "GOAL_KITCHEN_aug0|put the alphabet soup on the plate",
+   "row": 194
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug0",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "alphabet_soup_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the alphabet soup on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 3250,
+   "key": "GOAL_KITCHEN_aug0|put the alphabet soup on top of the cabinet",
+   "row": 195
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug0",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "alphabet_soup_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the alphabet soup on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 3300,
+   "key": "GOAL_KITCHEN_aug0|put the alphabet soup on the stove",
+   "row": 199
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug0",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "ketchup_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the ketchup on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 3350,
+   "key": "GOAL_KITCHEN_aug0|put the ketchup on the stove",
+   "row": 204
+  },
+  {
+   "scene": "KITCHEN_SCENE1_aug1",
+   "suite": "libero_90",
+   "task": 6,
+   "object": "tomato_sauce_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the tomato sauce on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE1_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 3400,
+   "key": "KITCHEN_SCENE1_aug1|put the tomato sauce on top of the cabinet",
+   "row": 216
+  },
+  {
+   "scene": "KITCHEN_SCENE1_aug1",
+   "suite": "libero_90",
+   "task": 6,
+   "object": "alphabet_soup_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the alphabet soup on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE1_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 3450,
+   "key": "KITCHEN_SCENE1_aug1|put the alphabet soup on the plate",
+   "row": 194
+  },
+  {
+   "scene": "KITCHEN_SCENE1_aug1",
+   "suite": "libero_90",
+   "task": 6,
+   "object": "alphabet_soup_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the alphabet soup on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE1_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 3500,
+   "key": "KITCHEN_SCENE1_aug1|put the alphabet soup on top of the cabinet",
+   "row": 195
+  },
+  {
+   "scene": "KITCHEN_SCENE3_aug1",
+   "suite": "libero_10",
+   "task": 2,
+   "object": "alphabet_soup_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the alphabet soup on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE3_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 3550,
+   "key": "KITCHEN_SCENE3_aug1|put the alphabet soup on the stove",
+   "row": 199
+  },
+  {
+   "scene": "KITCHEN_SCENE5_aug0",
+   "suite": "libero_90",
+   "task": 28,
+   "object": "milk_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the milk on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE5_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 3600,
+   "key": "KITCHEN_SCENE5_aug0|put the milk on the plate",
+   "row": 217
+  },
+  {
+   "scene": "KITCHEN_SCENE5_aug0",
+   "suite": "libero_90",
+   "task": 28,
+   "object": "milk_9",
+   "target": "white_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the milk on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE5_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 3650,
+   "key": "KITCHEN_SCENE5_aug0|put the milk on top of the cabinet",
+   "row": 218
+  },
+  {
+   "scene": "KITCHEN_SCENE8_aug0",
+   "suite": "libero_10",
+   "task": 8,
+   "object": "tomato_sauce_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the tomato sauce on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE8_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    0,
+    1
+   ],
+   "rate": 0.75,
+   "id_base": 3700,
+   "key": "KITCHEN_SCENE8_aug0|put the tomato sauce on the stove",
+   "row": 219
+  },
+  {
+   "scene": "KITCHEN_SCENE9_aug0",
+   "suite": "libero_90",
+   "task": 40,
+   "object": "ketchup_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the ketchup on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE9_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 3750,
+   "key": "KITCHEN_SCENE9_aug0|put the ketchup on the stove",
+   "row": 204
+  },
+  {
+   "scene": "KITCHEN_SCENE9_aug0",
+   "suite": "libero_90",
+   "task": 40,
+   "object": "ketchup_9",
+   "target": "wooden_two_layer_shelf_1_top_side",
+   "pred": "on",
+   "text": "put the ketchup on top of the shelf",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE9_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 3800,
+   "key": "KITCHEN_SCENE9_aug0|put the ketchup on top of the shelf",
+   "row": 220
+  },
+  {
+   "scene": "KITCHEN_SCENE9_aug1",
+   "suite": "libero_90",
+   "task": 40,
+   "object": "cream_cheese_9",
+   "target": "wooden_two_layer_shelf_1_top_side",
+   "pred": "on",
+   "text": "put the cream cheese on top of the shelf",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE9_aug1.bddl",
+   "tries": [
+    1,
+    0,
+    1,
+    1
+   ],
+   "rate": 0.75,
+   "id_base": 3850,
+   "key": "KITCHEN_SCENE9_aug1|put the cream cheese on top of the shelf",
+   "row": 221
+  },
+  {
+   "scene": "LIVING_ROOM_SCENE4_aug0",
+   "suite": "libero_90",
+   "task": 60,
+   "object": "cookies_9",
+   "target": "wooden_tray_1_contain_region",
+   "pred": "in",
+   "text": "put the cookie box in the tray",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/LIVING_ROOM_SCENE4_aug0.bddl",
+   "tries": [
+    0,
+    1,
+    1,
+    1
+   ],
+   "rate": 0.75,
+   "id_base": 3900,
+   "key": "LIVING_ROOM_SCENE4_aug0|put the cookie box in the tray",
+   "row": 222
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug0",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "orange_juice_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the orange juice on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 3950,
+   "key": "SPATIAL_KITCHEN_aug0|put the orange juice on top of the cabinet",
+   "row": 206
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug0",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "cookies_1",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the cookie box on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    0,
+    1
+   ],
+   "rate": 0.75,
+   "id_base": 4000,
+   "key": "SPATIAL_KITCHEN_aug0|put the cookie box on top of the cabinet",
+   "row": 183
+  },
+  {
+   "scene": "STUDY_SCENE1_aug0",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "wine_bottle_9",
+   "target": "desk_caddy_1_front_contain_region",
+   "pred": "in",
+   "text": "put the wine bottle in the front compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE1_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 4050,
+   "key": "STUDY_SCENE1_aug0|put the wine bottle in the front compartment of the caddy",
+   "row": 223
+  },
+  {
+   "scene": "STUDY_SCENE1_aug1",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "alphabet_soup_9",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the alphabet soup in the left compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE1_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 4100,
+   "key": "STUDY_SCENE1_aug1|put the alphabet soup in the left compartment of the caddy",
+   "row": 224
+  },
+  {
+   "scene": "STUDY_SCENE1_aug1",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "alphabet_soup_9",
+   "target": "desk_caddy_1_back_contain_region",
+   "pred": "in",
+   "text": "put the alphabet soup in the back compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE1_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 4150,
+   "key": "STUDY_SCENE1_aug1|put the alphabet soup in the back compartment of the caddy",
+   "row": 225
+  },
+  {
+   "scene": "STUDY_SCENE1_aug1",
+   "suite": "libero_10",
+   "task": 5,
+   "object": "bbq_sauce_9",
+   "target": "desk_caddy_1_right_contain_region",
+   "pred": "in",
+   "text": "put the bbq sauce in the right compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE1_aug1.bddl",
+   "tries": [
+    0,
+    1,
+    1,
+    1
+   ],
+   "rate": 0.75,
+   "id_base": 4200,
+   "key": "STUDY_SCENE1_aug1|put the bbq sauce in the right compartment of the caddy",
+   "row": 226
+  },
+  {
+   "scene": "STUDY_SCENE2_aug0",
+   "suite": "libero_90",
+   "task": 77,
+   "object": "butter_9",
+   "target": "desk_caddy_1_front_contain_region",
+   "pred": "in",
+   "text": "put the butter in the front compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE2_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    0,
+    1
+   ],
+   "rate": 0.75,
+   "id_base": 4250,
+   "key": "STUDY_SCENE2_aug0|put the butter in the front compartment of the caddy",
+   "row": 227
+  },
+  {
+   "scene": "STUDY_SCENE3_aug0",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "wine_bottle_9",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the wine bottle in the left compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE3_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 4300,
+   "key": "STUDY_SCENE3_aug0|put the wine bottle in the left compartment of the caddy",
+   "row": 207
+  },
+  {
+   "scene": "STUDY_SCENE3_aug0",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "wine_bottle_9",
+   "target": "desk_caddy_1_front_contain_region",
+   "pred": "in",
+   "text": "put the wine bottle in the front compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE3_aug0.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 4350,
+   "key": "STUDY_SCENE3_aug0|put the wine bottle in the front compartment of the caddy",
+   "row": 223
+  },
+  {
+   "scene": "STUDY_SCENE3_aug0",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "milk_9",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the milk in the left compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE3_aug0.bddl",
+   "tries": [
+    0,
+    1,
+    1,
+    1
+   ],
+   "rate": 0.75,
+   "id_base": 4400,
+   "key": "STUDY_SCENE3_aug0|put the milk in the left compartment of the caddy",
+   "row": 228
+  },
+  {
+   "scene": "STUDY_SCENE3_aug0",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "cream_cheese_9",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the cream cheese in the left compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE3_aug0.bddl",
+   "tries": [
+    0,
+    1,
+    1,
+    1
+   ],
+   "rate": 0.75,
+   "id_base": 4450,
+   "key": "STUDY_SCENE3_aug0|put the cream cheese in the left compartment of the caddy",
+   "row": 229
+  },
+  {
+   "scene": "STUDY_SCENE3_aug0",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "cream_cheese_9",
+   "target": "desk_caddy_1_back_contain_region",
+   "pred": "in",
+   "text": "put the cream cheese in the back compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE3_aug0.bddl",
+   "tries": [
+    0,
+    1,
+    1,
+    1
+   ],
+   "rate": 0.75,
+   "id_base": 4500,
+   "key": "STUDY_SCENE3_aug0|put the cream cheese in the back compartment of the caddy",
+   "row": 230
+  },
+  {
+   "scene": "STUDY_SCENE3_aug1",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "wine_bottle_9",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the wine bottle in the left compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE3_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 4550,
+   "key": "STUDY_SCENE3_aug1|put the wine bottle in the left compartment of the caddy",
+   "row": 207
+  },
+  {
+   "scene": "STUDY_SCENE3_aug1",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "wine_bottle_9",
+   "target": "desk_caddy_1_front_contain_region",
+   "pred": "in",
+   "text": "put the wine bottle in the front compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE3_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 4600,
+   "key": "STUDY_SCENE3_aug1|put the wine bottle in the front compartment of the caddy",
+   "row": 223
+  },
+  {
+   "scene": "STUDY_SCENE3_aug1",
+   "suite": "libero_90",
+   "task": 81,
+   "object": "porcelain_mug_1",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the white mug in the left compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE3_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.75,
+   "id_base": 4650,
+   "key": "STUDY_SCENE3_aug1|put the white mug in the left compartment of the caddy",
+   "row": 189
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug0",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "salad_dressing_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the salad dressing on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug0.bddl",
+   "tries": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "rate": 0.5,
+   "id_base": 4700,
+   "key": "GOAL_KITCHEN_aug0|put the salad dressing on the plate",
+   "row": 192
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug0",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "salad_dressing_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the salad dressing on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug0.bddl",
+   "tries": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "rate": 0.5,
+   "id_base": 4750,
+   "key": "GOAL_KITCHEN_aug0|put the salad dressing on top of the cabinet",
+   "row": 193
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug0",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "salad_dressing_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the salad dressing on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug0.bddl",
+   "tries": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "rate": 0.5,
+   "id_base": 4800,
+   "key": "GOAL_KITCHEN_aug0|put the salad dressing on the stove",
+   "row": 196
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug1",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "milk_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the milk on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug1.bddl",
+   "tries": [
+    0,
+    1,
+    0,
+    1
+   ],
+   "rate": 0.5,
+   "id_base": 4850,
+   "key": "GOAL_KITCHEN_aug1|put the milk on the plate",
+   "row": 217
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug1",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "milk_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the milk on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug1.bddl",
+   "tries": [
+    0,
+    1,
+    0,
+    1
+   ],
+   "rate": 0.5,
+   "id_base": 4900,
+   "key": "GOAL_KITCHEN_aug1|put the milk on top of the cabinet",
+   "row": 218
+  },
+  {
+   "scene": "GOAL_KITCHEN_aug1",
+   "suite": "libero_goal",
+   "task": 0,
+   "object": "milk_9",
+   "target": "flat_stove_1_cook_region",
+   "pred": "on",
+   "text": "put the milk on the stove",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/GOAL_KITCHEN_aug1.bddl",
+   "tries": [
+    -1,
+    1,
+    0,
+    1
+   ],
+   "rate": 0.5,
+   "id_base": 4950,
+   "key": "GOAL_KITCHEN_aug1|put the milk on the stove",
+   "row": 197
+  },
+  {
+   "scene": "KITCHEN_SCENE1_aug0",
+   "suite": "libero_90",
+   "task": 6,
+   "object": "tomato_sauce_9",
+   "target": "wooden_cabinet_1_top_side",
+   "pred": "on",
+   "text": "put the tomato sauce on top of the cabinet",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE1_aug0.bddl",
+   "tries": [
+    1,
+    0,
+    1,
+    0
+   ],
+   "rate": 0.5,
+   "id_base": 5000,
+   "key": "KITCHEN_SCENE1_aug0|put the tomato sauce on top of the cabinet",
+   "row": 216
+  },
+  {
+   "scene": "KITCHEN_SCENE1_aug1",
+   "suite": "libero_90",
+   "task": 6,
+   "object": "tomato_sauce_9",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the tomato sauce on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE1_aug1.bddl",
+   "tries": [
+    1,
+    1,
+    0,
+    0
+   ],
+   "rate": 0.5,
+   "id_base": 5050,
+   "key": "KITCHEN_SCENE1_aug1|put the tomato sauce on the plate",
+   "row": 231
+  },
+  {
+   "scene": "KITCHEN_SCENE9_aug1",
+   "suite": "libero_90",
+   "task": 40,
+   "object": "alphabet_soup_9",
+   "target": "wooden_two_layer_shelf_1_top_side",
+   "pred": "on",
+   "text": "put the alphabet soup on top of the shelf",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/KITCHEN_SCENE9_aug1.bddl",
+   "tries": [
+    1,
+    0,
+    1,
+    0
+   ],
+   "rate": 0.5,
+   "id_base": 5100,
+   "key": "KITCHEN_SCENE9_aug1|put the alphabet soup on top of the shelf",
+   "row": 200
+  },
+  {
+   "scene": "LIVING_ROOM_SCENE2_aug1",
+   "suite": "libero_10",
+   "task": 0,
+   "object": "cookies_9",
+   "target": "basket_1_contain_region",
+   "pred": "in",
+   "text": "put the cookie box in the basket",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/LIVING_ROOM_SCENE2_aug1.bddl",
+   "tries": [
+    0,
+    1,
+    0,
+    1
+   ],
+   "rate": 0.5,
+   "id_base": 5150,
+   "key": "LIVING_ROOM_SCENE2_aug1|put the cookie box in the basket",
+   "row": 232
+  },
+  {
+   "scene": "LIVING_ROOM_SCENE3_aug0",
+   "suite": "libero_90",
+   "task": 55,
+   "object": "wine_bottle_9",
+   "target": "wooden_tray_1_contain_region",
+   "pred": "in",
+   "text": "put the wine bottle in the tray",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/LIVING_ROOM_SCENE3_aug0.bddl",
+   "tries": [
+    0,
+    1,
+    1,
+    0
+   ],
+   "rate": 0.5,
+   "id_base": 5200,
+   "key": "LIVING_ROOM_SCENE3_aug0|put the wine bottle in the tray",
+   "row": 233
+  },
+  {
+   "scene": "LIVING_ROOM_SCENE4_aug1",
+   "suite": "libero_90",
+   "task": 60,
+   "object": "orange_juice_9",
+   "target": "wooden_tray_1_contain_region",
+   "pred": "in",
+   "text": "put the orange juice in the tray",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/LIVING_ROOM_SCENE4_aug1.bddl",
+   "tries": [
+    1,
+    0,
+    1,
+    0
+   ],
+   "rate": 0.5,
+   "id_base": 5250,
+   "key": "LIVING_ROOM_SCENE4_aug1|put the orange juice in the tray",
+   "row": 234
+  },
+  {
+   "scene": "SPATIAL_KITCHEN_aug0",
+   "suite": "libero_spatial",
+   "task": 0,
+   "object": "cookies_1",
+   "target": "plate_1",
+   "pred": "on",
+   "text": "put the cookie box on the plate",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/SPATIAL_KITCHEN_aug0.bddl",
+   "tries": [
+    0,
+    1,
+    0,
+    1
+   ],
+   "rate": 0.5,
+   "id_base": 5300,
+   "key": "SPATIAL_KITCHEN_aug0|put the cookie box on the plate",
+   "row": 181
+  },
+  {
+   "scene": "STUDY_SCENE2_aug0",
+   "suite": "libero_90",
+   "task": 77,
+   "object": "red_coffee_mug_1",
+   "target": "desk_caddy_1_front_contain_region",
+   "pred": "in",
+   "text": "put the red mug in the front compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE2_aug0.bddl",
+   "tries": [
+    1,
+    0,
+    1,
+    0
+   ],
+   "rate": 0.5,
+   "id_base": 5350,
+   "key": "STUDY_SCENE2_aug0|put the red mug in the front compartment of the caddy",
+   "row": 235
+  },
+  {
+   "scene": "STUDY_SCENE2_aug1",
+   "suite": "libero_90",
+   "task": 77,
+   "object": "red_coffee_mug_1",
+   "target": "desk_caddy_1_left_contain_region",
+   "pred": "in",
+   "text": "put the red mug in the left compartment of the caddy",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE2_aug1.bddl",
+   "tries": [
+    1,
+    0,
+    0,
+    1
+   ],
+   "rate": 0.5,
+   "id_base": 5400,
+   "key": "STUDY_SCENE2_aug1|put the red mug in the left compartment of the caddy",
+   "row": 187
+  },
+  {
+   "scene": "STUDY_SCENE4_aug1",
+   "suite": "libero_90",
+   "task": 86,
+   "object": "butter_9",
+   "target": "wooden_two_layer_shelf_1_top_side",
+   "pred": "on",
+   "text": "put the butter on top of the shelf",
+   "bddl": "/home/a.hamouda/ita/outputs/compose/scenes/STUDY_SCENE4_aug1.bddl",
+   "tries": [
+    1,
+    0,
+    0,
+    1
+   ],
+   "rate": 0.5,
+   "id_base": 5450,
+   "key": "STUDY_SCENE4_aug1|put the butter on top of the shelf",
+   "row": 236
+  }
+ ]
+}
