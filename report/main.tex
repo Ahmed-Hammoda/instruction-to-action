@@ -34,22 +34,31 @@
 
     % MedTech logo
     \includegraphics[width=8cm]{images/medtech.png}\\[0.3 cm]
-    {\Large South Mediterranean University}\\[1.5cm]
+    {\Large South Mediterranean University}\\[1cm]
 
     % Report type and course
     {\Large \textbf{Final Project Report}}\\[0.3cm]
-    {\large \CourseCode{} — \CourseName{}}\\[1.5cm]
+    {\large \CourseCode{} — \CourseName{}}\\[1cm]
 
     \rule{\linewidth}{0.7pt}\\[0.7cm]
     {\LARGE \textbf{From Instruction to Action:\\[0.2cm] A Language-Conditioned Transformer Policy for Robot Manipulation}}\\[0.7cm]
-    \rule{\linewidth}{0.7pt}\\[1.8cm]
+    \rule{\linewidth}{0.7pt}\par
+    \vspace{0.4cm}
+    \begin{minipage}[c]{2.6cm}
+        \href{https://github.com/Ahmed-Hammoda/instruction-to-action}{\includegraphics[width=2.6cm]{images/github-qr.png}}
+    \end{minipage}\hspace{0.25cm}%
+    \begin{minipage}[c]{11.2cm}
+        \textbf{GitHub repository}\\[0.12cm]
+        {\small\url{https://github.com/Ahmed-Hammoda/instruction-to-action}}
+    \end{minipage}\par
+    \vspace{0.4cm}
 
-    {\large By}\\[0.7cm]
+    {\large By}\\[0.4cm]
     {\large
         \StudentA\\
         \StudentB\\
         \StudentC\\
-        \StudentD\\[1.8cm]
+        \StudentD\\[1.1cm]
     }
 
     % Date
@@ -82,21 +91,22 @@ have been duly acknowledged and referenced. \\
 
 \noindent  Each student also confirms that they have contributed actively and meaningfully
 to the completion of this project. The contribution distribution and description
-of individual tasks are detailed below.\\[1.2cm]
+of individual tasks are detailed below.\\[0.7cm]
 
 % --- Contribution table ---
-\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}} p{4cm} p{2cm} p{8cm}}
+\noindent
+\begin{tabular*}{\textwidth}{@{}p{4cm} p{2.5cm} p{\dimexpr\textwidth-6.5cm-4\tabcolsep\relax}@{}}
 \toprule
 \textbf{Student} & \textbf{Percentage} & \textbf{Tasks \& Contributions}\\
 \midrule
 
-\StudentA & 35\% & \textit{Project design and coordination; data pipeline and feature cache; Transformer policy and the three action heads; training and simulator evaluation; composition stage (skills, generated demonstrations, weight averaging, camera helper); live demo interface.}\\[0.25cm]
+\StudentA & 25\% & \textit{Transformer architecture, attention mechanisms, action head implementation, model training and fine-tuning, weight averaging, system integration and presentation preparation.}\\[0.25cm]
 
-\StudentB & 22\% & \textit{Literature review and related work; analysis of the experimental results; report writing.}\\[0.25cm]
+\StudentB & 25\% & \textit{Dataset preprocessing, visual feature extraction, feature caching, data augmentation, literature review and report preparation.}\\[0.25cm]
 
-\StudentC & 22\% & \textit{Dataset exploration and preprocessing checks; figures and presentation slides; testing of the live demo.}\\[0.25cm]
+\StudentC & 25\% & \textit{CLIP language encoding, instruction augmentation, semantic instruction matching, spelling correction and language robustness experiments.}\\[0.25cm]
 
-\StudentD & 21\% & \textit{Evaluation runs and result tables; error analysis from the simulator videos; report review.}\\[0.25cm]
+\StudentD & 25\% & \textit{Simulator evaluation, compositional generalisation experiments, camera helper testing, failure analysis and results documentation.}\\[0.25cm]
 
 \bottomrule
 \end{tabular*}
@@ -125,10 +135,17 @@ things: what the cameras see, what the sentence asks, and which motor commands a
 the intersection of \textbf{computer vision, natural language processing and imitation learning}: a neural
 network learns from human demonstrations to map camera images and an instruction to robot arm motions.
 
-\textbf{Motivation.} Language is the most natural interface between people and service robots (kitchens, offices,
-assistive care). A single policy that understands many instructions, tolerates rewording and typos, and can
-recombine what it learned (for example, put a \emph{known} object on a \emph{known} place it was never shown
-together with) is a key step from fixed scripts to useful assistants.
+\textbf{Motivation.} Consider a warehouse where one robotic arm has learned two jobs. For one
+order, a worker asks it to pack a bottle into a box. Once the arm finishes, the next order calls
+for it to place a parcel on a shelf. Both items may be in view, so a fixed routine cannot tell
+which job the order requires. Can the worker select the next job in plain language without
+writing robot code or manually choosing a programmed routine?
+
+Demonstrations teach the arm how to perform each job. The instruction specifies which job to
+perform, and camera images show where the objects are. We test whether the instruction steers
+this choice in LIBERO simulation. In the instruction-swap experiment, we start from a scene
+configured for one familiar task, give the command for a different familiar task before the
+arm moves, and check whether it achieves the newly requested goal.
 
 \textbf{Proposed solution.} We build a compact policy (7.84\,M trainable parameters) on top of two
 \emph{frozen} pretrained encoders, DINOv2 for images \cite{oquab2023dinov2} and CLIP for text
@@ -267,25 +284,27 @@ failures from placement failures.
 \keeptogether{12}
 \subsection{System Architecture Overview}
 
-Figure~\ref{fig:arch} shows the policy. Every 8 control steps (20\,Hz) the last two frames of both cameras are
-encoded by frozen DINOv2, the instruction by frozen CLIP, and the robot state by a linear layer. All become tokens
-(with a learned \emph{type} and \emph{time} embedding) of a Transformer encoder; a decoder with 16 learned action
-queries outputs the action chunk. The full pipeline (Figure~\ref{fig:pipe}) goes from the LIBERO demonstrations
-to the final model, and the live interface (Section~\ref{sec:qual}) runs the same model in the simulator.
+Figure~\ref{fig:pipe} traces the path from LIBERO demonstrations to the final policy.
+Figure~\ref{fig:arch} shows how the live interface (Section~\ref{sec:qual}) runs it in simulation.
+The simulator runs at 20\,Hz. Every eight control steps, the policy uses the instruction,
+the latest two frames from each camera, and the robot state to predict the next sixteen actions.
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth]{architecture.png}
-\caption{Policy architecture: frozen encoders (orange), Transformer trained from scratch (blue), regression head (green).}
-\label{fig:arch}
-\end{figure}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=\textwidth]{pipeline.png}
+\includegraphics[width=\textwidth]{Figure-2-Training-R3.pdf}
 \caption{From the Phase~5 model to the final system.}
 \label{fig:pipe}
 \end{figure}
+
+\clearpage
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{Figure-1-Runtime-R3.pdf}
+\captionsetup{font=footnotesize}
+\caption{Full runtime architecture: typed command routing, frozen CLIP and DINOv2 encoders, Transformer regression policy, and closed-loop simulator execution with an optional camera helper.}
+\label{fig:arch}
+\end{figure}
+\clearpage
 
 \keeptogether{12}
 \subsection{Models Used}
