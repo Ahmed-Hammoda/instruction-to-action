@@ -5,7 +5,9 @@ Language-conditioned robot manipulation with a Transformer policy trained from s
 CS495 Deep Learning · Mediterranean Institute of Technology (MedTech) · Final report: [`report/main.pdf`](report/main.pdf)
 
 <p align="center">
-  <img src="docs/figures/architecture.png" alt="Model architecture" width="100%">
+  <a href="report/figures/Figure-1-Runtime-R3.pdf">
+    <img src="docs/figures/runtime-architecture.png" alt="Report Figure 2. Command routing, frozen CLIP and DINOv2 encoders, Transformer policy, simulator feedback and optional camera helper." width="100%">
+  </a>
 </p>
 
 A simulated Franka Panda arm receives a natural-language command such as *"put the bowl on the plate"*, observes the
