@@ -1,7 +1,7 @@
 # Experiment log — From Instruction to Action
 
-Every experiment we ran, with its setup, exact command, result, and output files, kept so the final report can
-be written from this file alone. Negative and inconclusive results are included. Numbers are copied from the
+Every experiment we ran, with its setup, exact command, result, and output files, kept so every result can
+be traced from this file alone. Negative and inconclusive results are included. Numbers are copied from the
 `results.json` files listed in each entry.
 
 > Last updated: 17 Dec 2026 (all phases done; final model §11 Step 35, camera helper §12, V10 / V11 §13–14)
@@ -1282,7 +1282,7 @@ works as 2 skills; the kitchens work better as the whole sentence).
 164/240). 2.5× more and cleaner demos, training from scratch and 2.2× the parameters barely changed how well the model
 imitates the scripted demos (the scripted robot itself: ~100 %). So the limit is not data quantity or model size but
 the imitation of the scripted motion (grasp misses ~1 in 3; imprecise placing in some scenes). Fixing that (e.g. the
-policy practising in the simulator with corrections) is a multi-day project → not before the presentation (18 Dec).
+policy practising in the simulator with corrections) is a multi-day project → left as future work.
 
 Old tasks, bigger model: **LIBERO-Spatial 73.0 %** (Phase 5: 90.0 %). During the next suite another user's jobs (33 GB)
 plus ours (27.6 GB) filled the server's RAM (61/62 GB): our tests were stopped (nothing was killed) and restarted with
@@ -1341,7 +1341,7 @@ costs old-task accuracy, most in the Goal kitchen and the long tasks (interferen
 **Phase 5 stays the final model.** The composition work (0.6 % → 24–27 % on 9 held-out combinations in 9
 environments; up to 95 % for a study combination and 55–60 % for the kitchen plate / stove) is reported as the main
 experiment, round 2 as the best compromise. LIBERO-90 was not run for these models (they are not final; the shared
-server was freed). Experiments stopped here (presentation 18 Dec).
+server was freed). Experiments stopped here.
 
 Everything from the server (logs, compose plans / candidates, all eval results, the 5 models) is copied to the laptop:
 `outputs/server_step33_34/`, `outputs/regression_gen_*`.
@@ -1658,7 +1658,7 @@ stove 20 / 25 / 40, pudding → cabinet 85 / 95 / 60, yellow-white mug 100 / 100
 ketchup → plate 10 / 65 / 65, white mug → compartment 60 / 65 / 65, book → shelf 75 / 65 / 95.
 **Reading:** one rule (carry to just above the place) gives ~22 of the 31 points; three rules give ~30; the last three
 parts add ~1–3 points and trade between commands (they disturb the pudding grasp in kitchen 10 and the cream cheese,
-help the cookie box and the book). **Recommended for the presentation: B — model + 3 simple rules, 67.2 %.**
+help the cookie box and the book). **Recommended configuration: B — model + 3 simple rules, 67.2 %.**
 
 ## 13. V10 — training the placement skill from a lower lift (17 Dec 2026)
 
