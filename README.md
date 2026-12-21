@@ -5,7 +5,7 @@ Language-conditioned robot manipulation with a Transformer policy trained from s
 CS495 Deep Learning · Mediterranean Institute of Technology (MedTech) · Author: Ahmed Hamouda
 
 <p align="center">
-  <img src="docs/figures/runtime-architecture.png" alt="Command routing, frozen CLIP and DINOv2 encoders, Transformer policy, simulator feedback and optional camera helper." width="100%">
+  <img src="docs/figures/architecture-animated.svg" alt="Animated runtime architecture: instruction routing, frozen CLIP and DINOv2 encoders, tokens, Transformer encoder and decoder, regression head, simulator loop and optional camera helper." width="100%">
 </p>
 
 A simulated Franka Panda arm receives a natural-language command such as *"put the bowl on the plate"*, observes the
@@ -57,7 +57,7 @@ pairs* (same start, same object, different places). (3) A copy of the Phase 5 mo
 data, then its weights are averaged with the original (0.3 × Phase 5 + 0.7 × fine-tuned, WiSE-FT).
 
 <p align="center">
-  <img src="docs/figures/pipeline.png" alt="From the Phase 5 model to the final system" width="100%">
+  <img src="docs/figures/pipeline-animated.svg" alt="Animated pipeline from the Phase 5 model to the final system" width="100%">
 </p>
 
 **Camera helper (test time, no training).** The policy knows *how* to grasp and place but often places at the wrong
@@ -221,7 +221,7 @@ python scripts/27_average_weights.py --ft outputs/regression_gen_v4a/ep004.pt --
 | 4 · LIBERO-90 | 129 tasks with demonstrations in 20+ scenes | 111 | ✅ |
 | 5 · One model for everything | Word tokens, rewordings and typos, auto-correct, refusal of unknown commands | 111 | ✅ |
 | 6 · Composition | New object → place combinations: skills, generated data, weight averaging, camera helper | 111 + new | ✅ |
-| 7 · Delivery | Demo app, report, slides | — | ✅ |
+| 7 · Delivery | Demo app, tests, experiment log | — | ✅ |
 
 <details>
 <summary>Steps</summary>
@@ -254,7 +254,7 @@ python scripts/27_average_weights.py --ft outputs/regression_gen_v4a/ep004.pt --
 
 **Phase 7 · Delivery**
 - [x] Demo app `run_app.bat`: 23 rooms, live robot, 4 camera views, chat with auto-correct, camera helper for new combinations
-- [x] Unit tests, experiment log, final report and presentation
+- [x] Unit tests and experiment log
 
 </details>
 
