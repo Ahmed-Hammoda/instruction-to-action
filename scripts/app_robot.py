@@ -230,7 +230,7 @@ class Robot:
         self.say(f"Now in the {r['name'].lower()}: {len(r['commands'])} command"
                  f"{'s' if len(r['commands']) > 1 else ''} here. Click one on the left, or type it.", "info")
 
-    def do_command(self, text: str, keep: bool, exact: bool = False) -> None:
+    def do_command(self, text: str, keep: bool, exact: bool = False, helper_off: bool = False) -> None:
         if exact:                                   # "Exact words": no auto-correct, the model gets the sentence as typed
             instr = " ".join(text.strip().lower().split())
             self.say(f'Exact words, no auto-correct: "{instr}"', "robot")
@@ -251,7 +251,7 @@ class Robot:
         # known task (same skills) still goes to the trained task below.
         if steps and len(steps) >= 2 and (not r["known"] or plan(r["instruction"]) != steps):
             self.say(f'New combination (never trained): "{norm}"\nI run it as skills: ' + "  →  ".join(steps), "robot")
-            self.run_free(norm, keep, skills=steps)
+            self.run_free(norm, keep, skills=steps, helper_off=helper_off)
             return
         if not r["known"]:
             self.say(f"Sorry, I can't do that: it isn't one of the tasks I know.\n"
@@ -295,13 +295,11 @@ class Robot:
             return None
         return objs[0], tgts[0][0], tgts[0][1]
 
-    def run_free(self, instr: str, keep: bool, skills: list[str] | None = None) -> None:
+    def run_free(self, instr: str, keep: bool, skills: list[str] | None = None, helper_off: bool = False) -> None:
         """A sentence that is no LIBERO task: run it in the current scene.
         skills (Step 35): run it as ["pick up X", "place it Y"] with the switch rule of the held-out test
         (ita.eval.rollout.advance_plan), exactly as the final model was evaluated.
-        Step 36: if the object and the place are found in this scene, the 3-rule camera helper runs as in the test
-        (67.2 % on the held-out new combinations) and a success test for "X on / in Y" is used; otherwise LIBERO's
-        success test is switched off and you judge yourself."""
+        Score every uniquely resolved goal, independently of optional camera assistance."""
         self.instruction = instr
         self.event("task", text=instr)
         limit = self.max_steps.get(self.suite, 300)
@@ -309,20 +307,22 @@ class Robot:
         env = self.sim.env.env
         names = self.resolve(skills) if skills else None
         saved = (env.parsed_problem["goal_state"], self.sim.goal_key)
-        guide = names
+        guide = None
         if names is not None:
             obj, tgt, pred = names
             self.sim.set_custom_goal([[pred, obj, tgt]])
-            if "caddy" in tgt:          # as in the evaluation: the model places into compartments itself (the
-                guide = None            # helper's low release lands on the narrow walls)
-                self.say(f"Success test ON (object = {obj}, place = {tgt}); camera helper not used for compartments",
-                         "info")
+            if "caddy" in tgt:
+                status = "OFF (ineligible: caddy compartment)"
+            elif helper_off:
+                status = "OFF (disabled by checkbox)"
             else:
-                self.say(f"Camera helper ON: object = {obj}, place = {tgt}", "info")
+                guide = names
+                status = "ON"
+            self.say(f"Camera Helper {status}. Success test ON: {obj} {pred} {tgt}.", "info")
         else:
             env._check_success = lambda: False          # the episode only ends by the time limit or Stop
             if skills:
-                self.say("Camera helper OFF (object or place not found / not unique in this scene). No automatic "
+                self.say("Camera Helper OFF (ineligible: missing or ambiguous object or place). No automatic "
                          "success test: watch and judge yourself (Stop ends it).", "info")
         try:
             self.execute(limit, judge=names is None, skills=skills, guide=guide)
@@ -332,6 +332,7 @@ class Robot:
                 del env._check_success
 
     def run_task(self, instr: str, keep: bool) -> None:
+        self.say("Camera Helper OFF (standard LIBERO task). Simulator scoring ON.", "info")
         suite, task = self.pick_place(self.where[instr.strip().lower()])
         if (suite, task) != (self.suite, self.task):
             if suite == self.suite and self.same_scene(suite, task):

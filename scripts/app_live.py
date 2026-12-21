@@ -188,12 +188,8 @@ class App:
         self.entry.bind("<FocusIn>", lambda e: self._ph(False))
         self.entry.bind("<FocusOut>", lambda e: self._ph(True))
         self._ph(True)
-        self.exact = tk.BooleanVar(value=False)
-        tk.Checkbutton(bar, text="Exact words (no auto-correct)", variable=self.exact, bg=C["panel"], fg=C["muted"],
-                       selectcolor=C["card"], activebackground=C["panel"], activeforeground=C["text"],
-                       font=(FONT, 10), bd=0, highlightthickness=0).pack(side="left", padx=8)
-        self.keep = tk.BooleanVar(value=False)
-        tk.Checkbutton(bar, text="Continue from here", variable=self.keep, bg=C["panel"], fg=C["muted"],
+        self.helper_off = tk.BooleanVar(value=False)
+        tk.Checkbutton(bar, text="Turn off Camera Helper", variable=self.helper_off, bg=C["panel"], fg=C["muted"],
                        selectcolor=C["card"], activebackground=C["panel"], activeforeground=C["text"],
                        font=(FONT, 10), bd=0, highlightthickness=0).pack(side="left", padx=8)
         self.b_reset = Button(bar, "Reset", lambda: self.job("reset", False))
@@ -317,7 +313,7 @@ class App:
         else:
             self.status.configure(text="● Working" if on else "● Ready", fg=C["accent"] if on else C["ok"])
 
-    def send(self, text: str | None = None, exact: bool | None = None) -> None:
+    def send(self, text: str | None = None, exact: bool = False) -> None:
         if text is None:
             text = self.entry.get().strip()
             if text == self.placeholder:
@@ -326,7 +322,8 @@ class App:
             return
         self.entry.delete(0, "end")
         self.say("you", text, "you")
-        self.job("command", text, self.keep.get(), self.exact.get() if exact is None else exact)
+        # Reset to the stored start. Only the existing untrained examples request exact mode.
+        self.job("command", text, False, exact, self.helper_off.get())
 
     def job(self, cmd: str, *args) -> None:
         if not self.busy:
