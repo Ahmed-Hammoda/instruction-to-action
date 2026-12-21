@@ -130,8 +130,8 @@ cd ~
 git clone https://github.com/huggingface/lerobot.git
 pip install -e "lerobot[libero]"
 
-git clone https://github.com/Ahmed-Hammoda/ita-diffusion-policy.git
-cd ita-diffusion-policy
+git clone https://github.com/Ahmed-Hammoda/instruction-to-action.git
+cd instruction-to-action
 pip install -r requirements.txt
 pip install -e .
 
@@ -278,3 +278,7 @@ Ahmed Hamouda: design, implementation, experiments and demo application.
 12. T. Yang et al. *Same Scene, Different Task: Skill Alignment for Compositional Generalization in VLAs* (CRAFT). 2026. [arXiv:2610.00524](https://arxiv.org/abs/2610.00524)
 13. M. Shridhar, L. Manuelli, D. Fox. *CLIPort: What and Where Pathways for Robotic Manipulation.* CoRL 2021. [arXiv:2109.12098](https://arxiv.org/abs/2109.12098)
 14. N. Reimers, I. Gurevych. *Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks.* EMNLP 2019. [arXiv:1908.10084](https://arxiv.org/abs/1908.10084)
+
+## License
+
+Released under the [MIT License](LICENSE).

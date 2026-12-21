@@ -4,7 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ita"
-version = "0.1.0"
+version = "1.0.0"
+license = { text = "MIT" }
 description = "From Instruction to Action: language-conditioned Transformer policy for robot manipulation on LIBERO (CS495)"
 requires-python = ">=3.10"
 
