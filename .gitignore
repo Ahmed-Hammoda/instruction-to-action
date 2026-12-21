@@ -39,3 +39,7 @@ report/*.toc
 # Personal notes, never committed
 STUDY_NOTES.md
 notebooks/our github repo link.txt
+
+# Report and presentation material (kept locally, not in the repository)
+report/
+work/

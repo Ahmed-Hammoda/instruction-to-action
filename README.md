@@ -2,12 +2,10 @@
 
 Language-conditioned robot manipulation with a Transformer policy trained from scratch on frozen DINOv2 and CLIP features.
 
-CS495 Deep Learning · Mediterranean Institute of Technology (MedTech) · Final report: [`report/main.pdf`](report/main.pdf)
+CS495 Deep Learning · Mediterranean Institute of Technology (MedTech) · Author: Ahmed Hamouda
 
 <p align="center">
-  <a href="report/figures/Figure-1-Runtime-R3.pdf">
-    <img src="docs/figures/runtime-architecture.png" alt="Report Figure 2. Command routing, frozen CLIP and DINOv2 encoders, Transformer policy, simulator feedback and optional camera helper." width="100%">
-  </a>
+  <img src="docs/figures/runtime-architecture.png" alt="Command routing, frozen CLIP and DINOv2 encoders, Transformer policy, simulator feedback and optional camera helper." width="100%">
 </p>
 
 A simulated Franka Panda arm receives a natural-language command such as *"put the bowl on the plate"*, observes the
@@ -110,7 +108,6 @@ ita/
 scripts/                   numbered pipeline (00–31), shell runners for each phase, the demo app
 notebooks/                 pre-executed notebooks: dataset & preprocessing, Transformer, diffusion scheduler
 tests/                     unit tests (pytest, no simulator needed)
-report/                    final report (LaTeX sources, figures, main.pdf)
 demo/app.py                earlier Gradio demo (video + SUCCESS/FAIL per command)
 docs/                      figures and data conventions
 EXPERIMENTS.md             full experiment log
@@ -257,18 +254,13 @@ python scripts/27_average_weights.py --ft outputs/regression_gen_v4a/ep004.pt --
 
 **Phase 7 · Delivery**
 - [x] Demo app `run_app.bat`: 23 rooms, live robot, 4 camera views, chat with auto-correct, camera helper for new combinations
-- [x] Report (`report/main.pdf`), unit tests, experiment log
+- [x] Unit tests, experiment log, final report and presentation
 
 </details>
 
-## Team
+## Author
 
-| Member | Main contributions |
-|---|---|
-| Ahmed Hamouda | Project design; data pipeline; Transformer, action heads; training and evaluation; composition stage; camera helper; demo app |
-| Cyrine Chabbar | Literature review; analysis of the results; report writing |
-| Mohamed Baccouche | Dataset exploration and preprocessing checks; figures and slides; demo testing |
-| Yassine Mtibaa | Evaluation runs and result tables; error analysis; report review |
+Ahmed Hamouda: design, implementation, experiments and demo application.
 
 ## References
 
