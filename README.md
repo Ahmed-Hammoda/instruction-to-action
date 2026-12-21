@@ -5,7 +5,7 @@ Language-conditioned robot manipulation with a Transformer policy trained from s
 CS495 Deep Learning · Mediterranean Institute of Technology (MedTech) · Author: Ahmed Hamouda
 
 <p align="center">
-  <img src="docs/figures/architecture-animated.svg" alt="Animated runtime architecture: instruction routing, frozen CLIP and DINOv2 encoders, tokens, Transformer encoder and decoder, regression head, simulator loop and optional camera helper." width="100%">
+  <img src="docs/figures/runtime-architecture.svg" alt="Animated runtime architecture: instruction routing, frozen CLIP and DINOv2 encoders, tokens, Transformer encoder and decoder, regression head, simulator loop and optional camera helper." width="100%">
 </p>
 
 A simulated Franka Panda arm receives a natural-language command such as *"put the bowl on the plate"*, observes the
@@ -57,7 +57,7 @@ pairs* (same start, same object, different places). (3) A copy of the Phase 5 mo
 data, then its weights are averaged with the original (0.3 × Phase 5 + 0.7 × fine-tuned, WiSE-FT).
 
 <p align="center">
-  <img src="docs/figures/pipeline-animated.svg" alt="Animated pipeline from the Phase 5 model to the final system" width="100%">
+  <img src="docs/figures/training-path.svg" alt="Animated pipeline from the Phase 5 model to the final system" width="100%">
 </p>
 
 **Camera helper (test time, no training).** The policy knows *how* to grasp and place but often places at the wrong
