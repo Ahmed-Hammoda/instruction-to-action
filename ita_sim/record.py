@@ -18,7 +18,7 @@ from ita_sim.expert import Expert
 from ita_sim.robot import CONTROL_DT
 from ita_sim.scene import WRIST_CAM
 
-FORMAT = 2
+FORMAT = 3                    # 3: learn (False for steps that are wrong on purpose), misses, shorter waits
 
 
 def folder(root, seed: int) -> Path:
@@ -55,7 +55,7 @@ def _write_video(path, frames, fps):
                     ffmpeg_log_level="error", output_params=["-crf", "20", "-g", "10", "-threads", "1"], quality=None)
 
 
-def make_demo(env: HouseEnv, seed: int, root, push_chance: float = 0.4) -> dict:
+def make_demo(env: HouseEnv, seed: int, root, push_chance: float = 0.4, miss_chance: float = 0.0) -> dict:
     """Play one seed and save it if it is clean. Returns one line for the list of all seeds."""
     rng = np.random.default_rng([seed, 1])                   # apart from the scene's own random numbers
     words = tasks.balanced_words(rng, env.words, env.can_pick)
@@ -67,18 +67,20 @@ def make_demo(env: HouseEnv, seed: int, root, push_chance: float = 0.4) -> dict:
     except SceneError:
         return dict(row, why="no scene")
     s, t, push, log = env.scene, env.task, Push(rng, push_chance), []
+    expert = Expert(env, speed, miss_chance, np.random.default_rng([seed, 2]))
 
     def on_step(obs, action, executed):
         i = s.m.camera(WRIST_CAM).id
         log.append(dict(
             scene=obs["scene"], wrist=obs["wrist"], q=obs["q"], hand_pos=obs["hand_pos"], hand_rot=obs["hand_rot"],
-            grip=obs["grip"], action=action, executed=executed, target_pos=s.to_base(s.centre(t.target)),
+            grip=obs["grip"], action=action, executed=executed, learn=np.float32(expert.learn),
+            target_pos=s.to_base(s.centre(t.target)),
             dest_pos=s.to_base(s.centre(t.dest)) if t.dest else np.full(3, np.nan),
             wrist_cam_pos=s.to_base(s.d.cam_xpos[i]), wrist_cam_rot=s.R_base.T @ s.d.cam_xmat[i].reshape(3, 3)))
 
-    r = Expert(env, speed).run(on_step, push)
+    r = expert.run(on_step, push)
     row.update(command=t.command, skill=t.skill, relation=t.relation, target=t.target.item.name,
-               dest=t.dest.item.name if t.dest else "", steps=len(log), pushes=push.count, hits=int(r["hits"]))
+               dest=t.dest.item.name if t.dest else "", steps=len(log), pushes=push.count, miss=expert.miss, hits=int(r["hits"]))
     if not r["success"] or r["hits"]:
         return dict(row, why=r["why"] or "touched " + "/".join(sorted({h.split("_")[0] for h in env.hits})))
 

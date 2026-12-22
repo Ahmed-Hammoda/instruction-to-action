@@ -9,6 +9,16 @@ from ita_policy.encoders import Eyes, Reader
 from ita_policy.model import Policy, hand_state, point_rays
 
 
+def part_to_do(chunk, steps: int = 8, still: float = 0.05):
+    """The actions of a chunk to carry out before looking again.
+
+    A chunk can start with waiting, for example until the fingers are closed. If all of `steps` were waiting, the next
+    look would show the same picture and give the same plan again, without end. Then the whole chunk is done.
+    """
+    waiting = (np.abs(chunk[:steps, :6]) < still).all() and len(set(chunk[:steps, 6] > 0)) == 1
+    return chunk if waiting else chunk[:steps]
+
+
 class Agent:
     def __init__(self, policy: Policy, device="cuda"):
         self.policy, self.device = policy.to(device), device

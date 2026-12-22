@@ -13,9 +13,14 @@ class Stuck(RuntimeError):
 
 
 class Expert:
-    def __init__(self, env: HouseEnv, speed: float = 1.0):
+    """miss: chance to grasp wrongly on purpose first, then notice it and try again."""
+
+    def __init__(self, env: HouseEnv, speed: float = 1.0, miss: float = 0.0, rng=None):
         self.env, self.speed = env, speed
+        self.rng = rng if rng is not None else np.random.default_rng()
+        self.miss = bool(self.rng.random() < miss)
         self.free = False             # True while the hand moves with nothing close to it
+        self.learn = True             # False while it does something wrong on purpose
 
     # ---- small moves
     def _go(self, pos, rot, grip, speed=1.0, limit=90):
@@ -85,21 +90,68 @@ class Expert:
         high = s.z_range(t.dest)[1]
         return s.centre(t.dest)[:2], high - 0.02 if t.relation == "in" else high + 0.005
 
+    # ---- a mistake and how to come back from it
+    def _above(self, grasp):
+        over = grasp.copy()
+        over[2] = max(grasp[2] + 0.10, max(self.env.scene.z_range(p)[1] for p in self.env.scene.placed) + 0.03)
+        return over
+
+    def _miss(self, p):
+        """Close the fingers beside or above the object, or in the middle of a mug; then open and go up again.
+
+        Only the way back is meant to be learned. It starts when the fingers have closed, because from then on the
+        robot can see that they hold nothing.
+        """
+        s, rng = self.env.scene, self.rng
+        grasp, yaw = self._grasp(p)
+        rot, wrong = self.env.kin.top_down(yaw), grasp.copy()
+        ways = ["beside", "beside", "high"] + ["middle"] * 3 * (p.kind.grasp == "rim")
+        way = str(rng.choice(ways))
+        if way == "beside":
+            a = rng.uniform(-np.pi, np.pi)
+            wrong[:2] += rng.uniform(0.02, 0.06) * np.array([np.cos(a), np.sin(a)])
+        elif way == "high":
+            wrong[:2] += rng.normal(0, 0.008, 2)
+            wrong[2] = s.z_range(p)[1] + rng.uniform(0.005, 0.05)
+        else:
+            wrong[:2] = s.centre(p)[:2] + rng.normal(0, 0.005, 2)
+        self.learn = False
+        try:
+            yield from self._go(s.to_base(wrong), rot, False, speed=0.6)
+        except Stuck:                                              # the fingers stand on the object: also a miss
+            pass
+        yield from self._wait(True, int(rng.integers(5, 9)))
+        self.learn = True
+        d = s.to_base(s.centre(p)) - self.env.arm.state().pos
+        if s.touching(p) and np.linalg.norm(d[:2]) < 0.02 and way != "middle":
+            raise Stuck("wanted to miss but holds it")
+        yield from self._wait(False, 2)
+        hand = s.spot.base + s.R_base @ self.env.ctrl.pos
+        hand[2] = self._above(self._grasp(p)[0])[2]
+        yield from self._go(s.to_base(hand), rot, False, speed=0.8)
+        if s.tilt(p) > 15:
+            raise Stuck("the object fell over")
+
     # ---- the whole task
     def actions(self):
         env, s, t = self.env, self.env.scene, self.env.task
         base = s.to_base
         grasp, yaw = self._grasp(t.target)
         rot = env.kin.top_down(yaw)
-        over = grasp.copy()
-        over[2] = max(grasp[2] + 0.10, max(s.z_range(p)[1] for p in s.placed) + 0.03)
         self.free = True
-        yield from self._go(base(over), rot, False)
+        yield from self._go(base(self._above(grasp)), rot, False)
         self.free = False
+        if self.miss:
+            yield from self._miss(t.target)
+            grasp, yaw = self._grasp(t.target)
+            rot = env.kin.top_down(yaw)
+            self.free = True
+            yield from self._go(base(self._above(grasp)), rot, False)
+            self.free = False
         grasp, yaw = self._grasp(t.target)                         # look again: it may have moved a little
         rot = env.kin.top_down(yaw)
         yield from self._go(base(grasp), rot, False, speed=0.6)
-        yield from self._wait(True, 9)
+        yield from self._wait(True, 5)                             # shorter than one look of the policy (8 steps)
         if t.skill == "pick":
             up = grasp + 0.14 * UP
             yield from self._go(base(up), rot, True, speed=0.7)
@@ -124,7 +176,7 @@ class Expert:
         yield from self._go(base([*put[:2], lift[2]]), rot, True, speed=0.8)
         self.free = False
         yield from self._go(base(put), rot, True, speed=0.5)
-        yield from self._wait(False, 7)
+        yield from self._wait(False, 5)
         yield from self._go(base(put + 0.12 * UP), rot, False, speed=0.8)
         yield from self._wait(False, env.cfg.hold_steps + 5)
 

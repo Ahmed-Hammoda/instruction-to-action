@@ -5,7 +5,8 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from ita_policy import SIZES, Policy, PolicyConfig  # noqa: E402
-from ita_policy.data import valid_steps  # noqa: E402
+from ita_policy.agent import part_to_do  # noqa: E402
+from ita_policy.data import long_waits, valid_steps  # noqa: E402
 from ita_policy.encoders import TEXT_WIDTH, VISION_WIDTH  # noqa: E402
 from ita_policy.model import point_rays  # noqa: E402
 
@@ -68,8 +69,22 @@ def test_steps_that_do_not_count_change_nothing(head):
 def test_chunk_ends_at_a_push():
     pushed = np.zeros(30, bool)
     pushed[12:15] = True
-    assert valid_steps(pushed, 8, 30, 16).tolist() == [True] * 5 + [False] * 11      # 8 to 12: decided before the push
-    assert valid_steps(pushed, 15, 30, 16).tolist() == [True] * 15 + [False]         # the demo ends
+    learn = np.ones(30, bool)
+    assert valid_steps(pushed, learn, 8, 30, 16).tolist() == [True] * 5 + [False] * 11      # 8 to 12: decided before the push
+    assert valid_steps(pushed, learn, 15, 30, 16).tolist() == [True] * 15 + [False]  # the demo ends
+    learn[20:25] = False                                                             # a miss on purpose
+    assert valid_steps(pushed, learn, 15, 30, 16).tolist() == [True] * 5 + [False] * 11
+
+
+def test_only_the_end_of_a_long_wait_is_left_out():
+    a = np.zeros((20, 7))
+    a[:, 6] = -1
+    a[:4, 0] = 1                                                   # moves, then waits 9 steps with closed fingers
+    a[4:13, 6] = 1
+    a[13:, 2], a[13:, 6] = 1, 1
+    assert np.flatnonzero(long_waits(a, np.zeros(20, int))).tolist() == [9, 10, 11, 12]
+    two = np.repeat([0, 1], 10)                                    # a new demo starts a new wait
+    assert np.flatnonzero(long_waits(a, two)).tolist() == [9]
 
 
 def test_rays_point_at_what_the_camera_sees():
@@ -87,3 +102,13 @@ def test_save_and_load(tmp_path):
     torch.save(dict(policy=net.state_for_file()), tmp_path / "x.pt")
     again = Policy.from_file(tmp_path / "x.pt")
     assert torch.equal(net.act(o)[0], again.act(o)[0])
+
+
+def test_a_plan_that_starts_with_waiting_is_done_completely():
+    plan = np.zeros((16, 7))
+    plan[:, 6], plan[8:, 2] = 1, 0.6                               # wait 8 steps with closed fingers, then lift
+    assert len(part_to_do(plan)) == 16
+    plan[0, 6] = -1                                                # closing the fingers is not waiting
+    assert len(part_to_do(plan)) == 8
+    plan[:, 2] = 0.6
+    assert len(part_to_do(plan)) == 8

@@ -1831,3 +1831,32 @@ Checks before the first real run: the projected object centre lies on the object
 cell changes the right point in 7 of 7 cases for both encoders. Training input and live simulator input give nearly the
 same actions (difference at most 0.03 on a scale from -1 to 1; the videos are compressed). A trial with 97 demos and 1,200 steps
 overfits after 600 steps and solves 0 of 12 scenes, as expected with so little data.
+
+## 20. First simulator test of the version 2 policy, and why it fails (22 December 2026)
+
+Run 1 (22.6 M, DINOv2-base, regression, 10,000 demos) was still training. The best model up to step 16,000 of 60,000 was
+tested on 50 seeds per split. Seeds without a valid scene are not counted. val: rooms and object models never used in training.
+
+| How a plan of 16 actions is used | train rooms (46) | val rooms (42) | both (88) |
+|---|---:|---:|---:|
+| 8 actions, then look again | 50.0% | 47.6% | 48.9% |
+| 12 actions | 50.0% | 57.1% | 53.4% |
+| 16 actions | 50.0% | 42.9% | 46.6% |
+| 8 actions, but the whole plan if the first 8 only wait | 56.5% | 59.5% | 58.0% |
+
+With 42 to 46 tasks one result is uncertain by about 15 points, so these differences are hints, not proof.
+
+**Cause 1: endless waiting (seen directly).** The teacher waited 9 steps after closing the fingers. The policy looked again after 8.
+With the tomato firmly in the hand it planned "wait 8, then lift" at every look and never lifted. Changes: a plan that starts
+with waiting is carried out completely (`part_to_do`), the teacher now waits 5 steps, and training leaves out waiting
+steps after the fifth.
+
+**Cause 2: no second try.** In 42 of 45 failures the object was not lifted by 4 cm. The teacher never missed, so the policy never
+saw how to go on after a miss. The teacher now sometimes closes the fingers beside or above the object, or in the
+middle of a mug, then opens, goes up and grasps correctly. The wrong part is saved but marked (`learn`) and never used as a
+target. Laptop test on 60 scenes: normal teacher 57 clean, teacher that always misses first 40 clean (12 of the 20 lost
+ones held the object by accident and were thrown away).
+
+Seen but not solved: the hand goes to the middle of some mugs, perhaps because regression averages the two sides of the rim.
+
+The demo run was stopped at 12,510 demos and continued with the new teacher (goal 30,000 in total).

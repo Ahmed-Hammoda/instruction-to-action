@@ -62,11 +62,12 @@ def main():
     p.add_argument("--first-seed", type=int, default=0, help="demos use seeds from 100000 on, so these are new scenes")
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--execute", type=int, default=8, help="actions done from each chunk of 16 before looking again")
+    p.add_argument("--no-skip", action="store_true", help="always do exactly --execute actions, also when all of them wait")
     p.add_argument("--out", default="", help="default: next to the model")
     a = p.parse_args()
     import torch
     from ita_policy import Policy
-    from ita_policy.agent import Agent
+    from ita_policy.agent import Agent, part_to_do
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     torch.manual_seed(0)
     agent = Agent(Policy.from_file(a.model, dev), dev)
@@ -103,7 +104,7 @@ def main():
         if waiting:
             actions, found = agent.act([r[0] for _, r in waiting], [r[1] for _, r in waiting])
             for (pipe, r), act, f in zip(waiting, actions, found):
-                pipe.send(("act", act[:a.execute]))
+                pipe.send(("act", act[:a.execute] if a.no_skip else part_to_do(act, a.execute)))
                 cm.append(100 * np.linalg.norm(f - r[4], axis=1))
     for _, proc in sims:
         proc.join(20)

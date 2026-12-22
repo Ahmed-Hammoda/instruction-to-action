@@ -25,13 +25,13 @@ from ita_sim.record import check_demo, folder, make_demo, replay_demo  # noqa: E
 _env = None
 
 
-def work(seed, root, push):
+def work(seed, root, push, miss):
     global _env
     if _env is None:
         _env = HouseEnv(EnvConfig(split="train"))
     t = time.time()
     try:
-        row = make_demo(_env, seed, root, push)
+        row = make_demo(_env, seed, root, push, miss)
     except Exception as e:                       # one bad seed must not end a run of days
         row = dict(seed=seed, saved=False, why=f"error {type(e).__name__}: {e}"[:200])
     return dict(row, sec=round(time.time() - t, 1))
@@ -56,7 +56,7 @@ def report(rows):
         return
     print(f"size {sum(r['kb'] for r in good) / 1024:.0f} MB, {sum(r['kb'] for r in good) / len(good):.0f} KB each, "
           f"{sum(r['steps'] for r in good) / len(good):.0f} steps each, "
-          f"{sum(r['pushes'] > 0 for r in good)} with a push")
+          f"{sum(r['pushes'] > 0 for r in good)} with a push, {sum(r.get('miss', False) for r in good)} with a second try")
     for k, f in (("task", lambda r: r["relation"] or "pick"), ("object", lambda r: r["target"].rsplit("_", 1)[0]),
                  ("room", lambda r: r["room"])):
         c = collections.Counter(f(r) for r in good)
@@ -86,7 +86,7 @@ def generate(a, root):
                 pool = ProcessPoolExecutor(a.workers, mp_context=mp.get_context("spawn"), max_tasks_per_child=50)
             while not stop and saved + len(running) < a.demos and len(running) < 2 * a.workers:
                 if seed not in rows:
-                    running[pool.submit(work, seed, str(root), a.push)] = seed
+                    running[pool.submit(work, seed, str(root), a.push, a.miss)] = seed
                 seed += 1
             if not running:
                 break
@@ -151,6 +151,7 @@ if __name__ == "__main__":
     p.add_argument("--workers", type=int, default=5)
     p.add_argument("--first-seed", type=int, default=100_000, help="seeds below this are for tests")
     p.add_argument("--push", type=float, default=0.4, help="share of demos in which the hand is pushed off its path")
+    p.add_argument("--miss", type=float, default=0.33, help="share of tries in which it first misses the object on purpose")
     p.add_argument("--keep-free", type=float, default=5, help="end when the disk has fewer GB free than this")
     p.add_argument("--every", type=int, default=20)
     p.add_argument("--check", action="store_true", help="test the saved demos instead of making new ones")

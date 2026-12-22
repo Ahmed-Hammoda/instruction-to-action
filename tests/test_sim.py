@@ -113,6 +113,23 @@ def test_training_mix_is_even():
 
 
 @needs_assets
+def test_teacher_misses_and_tries_again():
+    env, good = HouseEnv(EnvConfig(rooms=(ROOMS[0],), images=False)), 0
+    for seed in range(8):
+        env.reset(seed, room=ROOMS[0])
+        teacher, learn, closed = Expert(env, miss=1.0, rng=np.random.default_rng(seed)), [], []
+        if teacher.run(lambda o, a, x: (learn.append(teacher.learn), closed.append(a[6] > 0)))["success"]:
+            good += 1
+            learn, closed = np.array(learn), np.array(closed)
+            assert (np.diff(closed.astype(int)) == 1).sum() == 2             # the fingers close twice
+            assert (~learn).any() and learn[0] and learn[-1]
+            assert closed[~learn][-5:].all() and not closed[~learn][0]       # not learned: going wrong and closing
+            assert not closed[np.flatnonzero(~learn)[-1] + 1]                # learned: open again
+    assert good >= 5
+    env.close()
+
+
+@needs_assets
 def test_saved_demo_can_be_read_and_replayed(tmp_path):
     from ita_sim import record
     env = HouseEnv(EnvConfig(rooms=(ROOMS[0],)))

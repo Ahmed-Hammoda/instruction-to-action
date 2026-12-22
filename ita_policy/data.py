@@ -26,6 +26,7 @@ def _read_demo(path):
             Image.fromarray(d[c][t]).save(b, "JPEG", quality=92)
             jpg.append(b.getvalue())
     rows = {k: d[k] for k in NUMBERS}
+    rows["learn"] = d["learn"] > 0 if "learn" in d else np.ones(len(d["action"]), bool)
     rows["pushed"] = np.abs(d["action"] - d["executed"]).max(1) > 1e-6
     cam = {k: d[k].astype(np.float32) for k in ("scene_cam_K", "scene_cam_pos", "scene_cam_rot", "wrist_cam_K")}
     return jpg, rows, cam, d["meta"]
@@ -52,15 +53,26 @@ def pack(demos, out, workers: int = 4):
     (out / "pictures.tmp").replace(out / "pictures.bin")
 
 
-def valid_steps(pushed, t, end, horizon):
+def valid_steps(pushed, learn, t, end, horizon):
     """Which of the actions t, t+1, ... may be learned from the picture at t.
 
     The action after a push corrects that push. Nobody can see it coming at time t, so the chunk ends there.
+    It also ends where the teacher starts to do something wrong on purpose.
     """
     n = min(horizon, end - t)
     ok = np.zeros(horizon, bool)
-    ok[:n] = np.cumsum(np.r_[False, pushed[t:t + n - 1]]) == 0
+    ok[:n] = np.cumsum(np.r_[False, pushed[t:t + n - 1]] | ~learn[t:t + n]) == 0
     return ok
+
+
+def long_waits(action, demo, most: int = 5):
+    """Steps that only wait, after the first `most` of them. Nothing changes in the pictures any more, so a policy that
+    looks at one moment cannot learn from them when the waiting ends; it would wait for ever."""
+    still = (np.abs(action[:, :6]) < 1e-6).all(1)
+    same = np.r_[False, (action[1:, 6] == action[:-1, 6]) & (demo[1:] == demo[:-1]) & still[:-1]]
+    start = np.flatnonzero(~(still & same))                         # every wait begins at one of these
+    count = np.arange(len(still)) - start[np.searchsorted(start, np.arange(len(still)), side="right") - 1]
+    return still & (count >= most)
 
 
 class Demos(torch.utils.data.Dataset):
@@ -71,10 +83,15 @@ class Demos(torch.utils.data.Dataset):
         with np.load(self.folder / "steps.npz") as z:
             self.z = {k: z[k] for k in z.files}
         self.metas = json.loads(str(self.z.pop("metas")))
+        self.z.setdefault("learn", np.ones(len(self.z["demo"]), bool))
+        self.picture = np.flatnonzero(~long_waits(self.z["action"], self.z["demo"]))      # the steps that are used
+        for k in (*NUMBERS, "learn", "pushed", "demo"):
+            self.z[k] = self.z[k][self.picture]
+        self.z["first"] = np.searchsorted(self.z["demo"], np.arange(len(self.metas) + 1))
         val = np.array([m["seed"] % 50 == 0 for m in self.metas])
         chosen = np.ones(len(val), bool) if part == "all" else val if part == "val" else ~val
         self.demos = np.flatnonzero(chosen)
-        self.steps = np.flatnonzero(chosen[self.z["demo"]])
+        self.steps = np.flatnonzero(chosen[self.z["demo"]] & self.z["learn"])
 
     def __len__(self):
         return len(self.steps)
@@ -89,12 +106,12 @@ class Demos(torch.utils.data.Dataset):
         z, t = self.z, self.steps[i]
         d = z["demo"][t]
         end = z["first"][d + 1]
-        valid = valid_steps(z["pushed"], t, end, self.horizon)
+        valid = valid_steps(z["pushed"], z["learn"], t, end, self.horizon)
         actions = np.zeros((self.horizon, z["action"].shape[1]), np.float32)
         n = min(self.horizon, end - t)
         actions[:n] = z["action"][t:t + n]
         return dict(
-            scene=self._picture(2 * t), wrist=self._picture(2 * t + 1), command=self.metas[d]["command"],
+            scene=self._picture(2 * self.picture[t]), wrist=self._picture(2 * self.picture[t] + 1), command=self.metas[d]["command"],
             hand_pos=z["hand_pos"][t], hand_rot=z["hand_rot"][t], grip=np.float32(z["grip"][t]),
             scene_K=z["scene_cam_K"][d], scene_pos=z["scene_cam_pos"][d], scene_rot=z["scene_cam_rot"][d],
             wrist_K=z["wrist_cam_K"][d], wrist_pos=z["wrist_cam_pos"][t], wrist_rot=z["wrist_cam_rot"][t],
