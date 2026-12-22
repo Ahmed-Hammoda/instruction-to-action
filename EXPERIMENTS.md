@@ -1721,3 +1721,45 @@ Reproduction scripts are `scripts/30_v11_labels.py`, `scripts/run_v11.sh`, `scri
 (default or B_generic) and `scripts/31_compare_v11.py`. Per-run records are under `~/ita/outputs/v11` on
 the server. The verified local archive `outputs/v11/recovery_v11.tar` contains the final and mixed weights,
 training histories and checksums for A and B. Original and V10 backups are unchanged.
+
+# Version 2
+
+Version 2 leaves LIBERO. It uses its own house simulation (`ita_sim/`) on plain MuJoCo, with rooms, objects and
+the Franka description from MolmoSpaces (Ai2, assets CC BY 4.0).
+
+## 15. Simulator trial (22 December 2026)
+
+A single script loaded MolmoSpaces rooms in plain MuJoCo and picked objects already present in the room.
+21 of 22 picks succeeded in seven rooms. The one failure had the robot standing outside a window.
+
+## 16. House simulation with pick and place (22 December 2026)
+
+Every seed gives a new room, robot position, set of objects, light, colours, camera view and command. The scripted
+demonstrator uses true object positions. The observation holds only the two camera images, the arm state and the
+command. No learned policy is involved yet, so these numbers measure the environment and the demonstrator.
+
+"Clean" means the task succeeded and the robot never pushed anything else with more than 15 N.
+
+| Run | Rooms | Objects | Scenes | Success | Clean |
+|---|---|---|---:|---:|---:|
+| First version | 18 training | training | 24 | 22 | 21 |
+| Exact object shapes | 18 training | training | 100 | 94 | 91 |
+| Final | 18 training | training | 200 | 197 | 196 |
+| Final | 11 test, not used before | test models | 99 | 96 | 94 |
+
+Clean results of the final version by task: pick 143/145, next to 93/94, on 42/46, in 12/14. The "in" group is small.
+One of the 100 test seeds gave no valid scene, and test room 29 has no free surface that fits the rules.
+
+Problems found and fixed on the way:
+
+- An endless ground plane lies outside the walls. The robot may now only stand on floor with a ceiling above it.
+- The library weights are unusable (egg 12.6 kg, lettuce 95 kg) and were replaced by normal ones.
+- The default physics shapes are boxes up to 5 cm wider than the visible object. The `_mesh` files stay within 0.5 cm.
+- Round objects rolled without end until rolling resistance was added.
+- Wide shallow bowls slide out of fingers that point down. They are now only used to put things in. Bowl picks
+  were 7/16 before the changes to the grasp.
+
+Times on the laptop with five processes and no images: about 5 s to build a scene and 5 to 7 s to play it.
+
+Reproduce with `scripts/v2_fetch_assets.py`, then `scripts/v2_demo.py` (seeds 1000–1199 with `--split train`,
+5000–5099 with `--split test`). Tests are in `tests/test_sim.py`.

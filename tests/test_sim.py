@@ -1,0 +1,88 @@
+"""Tests of the v2 simulation. Those that need the downloaded rooms are skipped when they are missing."""
+import numpy as np
+import pytest
+
+pytest.importorskip("mujoco")
+pytest.importorskip("scipy")
+
+from ita_sim import EnvConfig, HouseEnv, assets, tasks  # noqa: E402
+from ita_sim.expert import Expert  # noqa: E402
+from ita_sim.robot import HOME, Kinematics, rotmat, rotvec  # noqa: E402
+
+try:
+    ROOMS = assets.list_rooms("train") if assets.robot_xml().exists() else []
+except FileNotFoundError:
+    ROOMS = []
+needs_assets = pytest.mark.skipif(not ROOMS, reason="rooms not downloaded")
+
+
+def test_room_split_has_no_overlap():
+    assert [assets.room_split(r) for r in (1, 20, 21, 25, 26, 30, 201, 226)] == \
+        ["train", "train", "val", "val", "test", "test", "train", "test"]
+
+
+def test_rotation_vector_round_trip():
+    v = np.array([0.3, -0.7, 1.1])
+    assert np.allclose(rotvec(rotmat(v)), v)
+    assert np.allclose(rotmat(np.zeros(3)), np.eye(3))
+
+
+def test_tasks_make_sense():
+    rng = np.random.default_rng(0)
+    can_pick = {k.word for k in assets.KINDS.values() if k.grasp != "none"}
+    for _ in range(500):
+        a, b, rel = tasks.sample_words(rng, "place", set(assets.KINDS), can_pick)
+        assert a != b and assets.KINDS[a].grasp != "none"
+        if rel == "in":
+            assert assets.KINDS[b].holds == "in" and assets.KINDS[a].small
+        if rel == "on":
+            assert assets.KINDS[b].holds == "on"
+        text = tasks.command(rng, "place", a, b, rel)
+        assert a in text and b in text
+
+
+@needs_assets
+def test_objects_do_not_cross_splits():
+    train = {i.path for i in assets.items(split="train")}
+    test = {i.path for i in assets.items(split="test")}
+    assert train and test and not train & test
+
+
+@needs_assets
+def test_inverse_kinematics_reaches_the_pose():
+    kin = Kinematics()
+    p, _ = kin.fk(HOME)
+    goal, rot, q = p + [0.1, 0.1, -0.15], kin.top_down(-np.pi / 2), HOME
+    for _ in range(20):
+        q = kin.ik(q, goal, rot)
+    p, R = kin.fk(q)
+    assert np.linalg.norm(p - goal) < 2e-3 and np.linalg.norm(rotvec(rot @ R.T)) < 0.02
+
+
+@needs_assets
+def test_same_seed_gives_same_scene_and_same_run():
+    results = []
+    for _ in range(2):
+        env = HouseEnv(EnvConfig(rooms=(ROOMS[0],), image_size=(120, 160)))
+        obs = env.reset(3)
+        start = [env.scene.centre(p) for p in env.scene.placed]
+        r = Expert(env).run()
+        results.append((obs, start, r["steps"], env.arm.state().q))
+        env.close()
+    (o1, s1, n1, q1), (o2, s2, n2, q2) = results
+    assert o1["command"] == o2["command"] and n1 == n2
+    assert np.allclose(s1, s2) and np.allclose(q1, q2)
+    assert np.abs(o1["scene"].astype(int) - o2["scene"]).mean() < 1
+
+
+@needs_assets
+def test_doing_nothing_does_not_succeed():
+    env = HouseEnv(EnvConfig(rooms=(ROOMS[0],), images=False, max_steps=30))
+    for skill in ("pick", "place"):
+        env.reset(5, skill=skill)
+        done = False
+        while not done:
+            obs, done, info = env.step([0, 0, 0, 0, 0, 0, -1])
+        assert not info["success"] and info["hits"] == 0
+        assert set(obs) == {"command", "q", "hand_pos", "hand_rot", "grip"}      # nothing from the simulator's truth
+    env.close()

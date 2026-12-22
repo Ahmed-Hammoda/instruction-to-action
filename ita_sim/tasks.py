@@ -1,0 +1,67 @@
+"""The tasks: what is asked, in words, and how to tell that it is done."""
+from dataclasses import dataclass
+
+import numpy as np
+
+from ita_sim.assets import KINDS
+from ita_sim.scene import Placed, Scene
+
+PICK = ["pick up the {a}", "lift the {a}", "grab the {a}", "take the {a}"]
+PLACE = {
+    "on": ["put the {a} on the {b}", "place the {a} on the {b}", "pick up the {a} and put it on the {b}"],
+    "in": ["put the {a} in the {b}", "place the {a} in the {b}", "pick up the {a} and put it in the {b}"],
+    "next to": ["put the {a} next to the {b}", "place the {a} beside the {b}", "move the {a} next to the {b}"],
+}
+LIFT = 0.08                    # metres
+NEXT_TO = 0.10                 # largest gap that still counts as "next to"
+
+
+@dataclass
+class Task:
+    skill: str                 # "pick" or "place"
+    target: Placed
+    dest: Placed | None
+    relation: str              # "", "on", "in", "next to"
+    command: str
+    start_z: float = 0.0
+
+    def begin(self, scene: Scene):
+        self.start_z = scene.z_range(self.target)[0]
+
+    def done(self, scene: Scene) -> bool:
+        a, b = self.target, self.dest
+        if self.skill == "pick":
+            return scene.z_range(a)[0] > self.start_z + LIFT and scene.touching(a)
+        if scene.touching(a) or np.linalg.norm(scene.d.cvel[a.body][3:]) > 0.05:
+            return False                                             # still held or still moving
+        if scene.tilt(b) > 20:
+            return False
+        gap = np.linalg.norm(scene.centre(a)[:2] - scene.centre(b)[:2])
+        low, (b_low, b_high) = scene.z_range(a)[0], scene.z_range(b)
+        if self.relation == "next to":
+            return bool(gap < a.radius + b.radius + NEXT_TO and abs(low - scene.spot.height) < 0.025)
+        half = b.size[:2].min() / 2
+        height_ok = low < (b_high - 0.01 if self.relation == "in" else b_high + 0.03)
+        return bool(gap < 0.75 * half and low > b_low - 0.01 and height_ok and scene.touching(a, b))
+
+
+def sample_words(rng, skill: str, available: set[str], can_pick: set[str]) -> tuple[str, str | None, str]:
+    """Random (target, destination, relation) that makes sense."""
+    pickable = sorted(can_pick)
+    if skill == "pick":
+        return str(rng.choice(pickable)), None, ""
+    pairs = []
+    for b in sorted(available):
+        for a in pickable:
+            if a == b:
+                continue
+            pairs.append((a, b, "next to"))
+            holds = KINDS[b].holds
+            if (holds == "on" and a != "bowl") or (holds == "in" and KINDS[a].small):
+                pairs += [(a, b, holds)] * 6                         # favour the harder "on" and "in"
+    return pairs[rng.integers(len(pairs))]
+
+
+def command(rng, skill, a, b, relation) -> str:
+    texts = PICK if skill == "pick" else PLACE[relation]
+    return str(rng.choice(texts)).format(a=a, b=b)
