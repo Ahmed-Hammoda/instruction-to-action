@@ -1860,3 +1860,34 @@ ones held the object by accident and were thrown away).
 Seen but not solved: the hand goes to the middle of some mugs, perhaps because regression averages the two sides of the rim.
 
 The demo run was stopped at 12,510 demos and continued with the new teacher (goal 30,000 in total).
+
+## 21. Run 1 finished: 70% in known and in new rooms (23 December 2026)
+
+22.6 M policy, DINOv2-base, regression, 10,000 demos (without second tries), 60,000 steps.
+
+| Step | total error, training demos | total error, unseen demos | movement error, unseen demos |
+|---|---:|---:|---:|
+| 30,000 | 0.067 | 0.116 | 0.0315 |
+| 42,000 (best, tested) | 0.053 | 0.114 | 0.0312 |
+| 60,000 | 0.043 | 0.117 | 0.0319 |
+
+After step 42,000 the error on unseen demos rises slowly: overfitting. The unseen demos come from the training rooms.
+
+Simulator test of the best model, 200 seeds per split, seeds without a valid scene not counted, new scenes in both splits:
+
+| | train rooms, known object models | val rooms, new object models |
+|---|---:|---:|
+| Success | **70.4%** (133 / 189) | **70.2%** (113 / 161) |
+| 95% interval | 63.5 to 76.4% | 62.7 to 76.7% |
+| Success without touching other things | 56.6% | 60.9% |
+| Pick | 28 / 43 | 26 / 34 |
+| Put in | 47 / 61 | 38 / 52 |
+| Put on | 28 / 38 | 22 / 31 |
+| Put next to | 30 / 47 | 27 / 44 |
+
+- No sign that the model memorized the rooms. The val tasks come from only 16 rooms, so the interval is somewhat too narrow.
+- On the 92 tasks also used in section 20 (same execution): 54 solved at 27% of the training, 68 now (24 gained, 10 lost).
+  The movement error improved by only 2% in that time, so it does not predict the success rate well.
+- 104 failures, all ran out of time (300 steps). In 77 the object was never lifted.
+- Weak objects (both splits): sponge 1 / 12 (only in train), soap bottle 11 / 22, salt shaker 6 / 12 (only in train).
+  Potato: 17 / 34 in train, 29 / 35 in val. The cause is not known yet.
