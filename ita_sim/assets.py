@@ -28,6 +28,10 @@ def robot_xml() -> Path:
 
 
 # ---------------------------------------------------------------- rooms
+# Tried 8 times each without one valid scene: no free surface, or too small for the robot (mostly bathrooms).
+NO_PLACE = {309, 404, 408, 409, 413, 418, 419, 420}
+
+
 def room_xml(room: int) -> Path:
     return assets_dir() / f"scenes/ithor/FloorPlan{room}_physics.xml"
 
@@ -44,7 +48,7 @@ def list_rooms(split: str | None = None) -> list[int]:
         m = re.fullmatch(r"FloorPlan(\d+)_physics", p.stem)
         if m and p.exists():
             found.append(int(m[1]))
-    return sorted(r for r in found if split is None or room_split(r) == split)
+    return sorted(r for r in found if r not in NO_PLACE and (split is None or room_split(r) == split))
 
 
 @lru_cache(maxsize=8)

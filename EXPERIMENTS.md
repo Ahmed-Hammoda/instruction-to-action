@@ -1785,3 +1785,49 @@ while it moves freely. The saved label stays the correct action.
 Stop and resume, tested on an earlier 100-demo run: after a hard kill at 16 demos and a STOP file at 30, the run
 continued to 100 with no lost, repeated or changed demo. That first run replayed only 14 of 15, because actions were
 rounded on saving but not on execution, and it favoured rooms with large tables. Both were fixed before the run above.
+
+## 18. The first 10,000 demos (22 December 2026)
+
+All 80 training rooms were downloaded and tried with 8 scenes each. 8 rooms never gave a valid scene (309, 404, 408,
+409, 413, 418, 419, 420: no free surface, or too small for the robot) and are left out, so 72 rooms are used.
+
+**Mistake found and fixed.** Some rooms have physics surfaces that cannot be seen: filled sinks and leftover pieces of
+wall. In room 220 this was 1,606 of 2,163 table points, in room 304 it was 385 of 745. Objects placed there seem to
+float. A point now only counts as table when the visible and the physical surface agree within 1 cm. After the fix, 5 such
+points were left in all 80 rooms. The scenes of sections 16 and 17 were made before this fix, so some of them contain
+floating objects.
+
+| Run on the shared server, 12 processes | Result |
+|---|---:|
+| Clean demos | 10,000 from 10,995 seeds (91%) |
+| Time | 144 min, about 4,180 per hour |
+| Files with a problem | 0/10,000 |
+| Replays that succeed | 100/100, largest difference 0.000 mm |
+| Size | 3.3 GB, 334 KB and 64 steps each |
+| Demos with a push | 3,686 |
+| Task shares | pick 2,691, in 2,525, next to 2,403, on 2,381 |
+| Demos per room | 67 to 189, all 72 rooms present |
+
+Most common reasons for not saving a run: no valid scene 251, goal not reached 161.
+
+## 19. The version 2 policy, first version (22 December 2026)
+
+`ita_policy/`, trained with `scripts/v2_train.py`, tested in the simulator with `scripts/v2_eval.py`.
+
+| Part | Choice |
+|---|---|
+| Pictures | frozen DINOv2-base, 80 points per camera (4 patches of 14 px joined, nothing averaged) |
+| Command | frozen SigLIP 2 text encoder, one vector per word piece |
+| Camera | position and viewing direction of every point in the robot frame, because the camera moves between scenes |
+| State | hand position, hand rotation, grip; no joint angles |
+| Our Transformer | width 384, 5 encoder and 5 decoder layers, 22.6 M parameters (the 100 M size is width 768, 6 + 6 layers) |
+| Output | 16 actions, regression; flow matching and a mixture are also written |
+| Extra training goal | position of the wanted object and the destination in metres |
+| History | one picture per camera, because a second one did not help in version 1 (section 4b) |
+
+After a push the saved action corrects something nobody could see coming, so a chunk is only learned up to the push.
+
+Checks before the first real run: the projected object centre lies on the object in 32 of 32 pictures. A changed picture
+cell changes the right point in 7 of 7 cases for both encoders. Training input and live simulator input give nearly the
+same actions (difference at most 0.03 on a scale from -1 to 1; the videos are compressed). A trial with 97 demos and 1,200 steps
+overfits after 600 steps and solves 0 of 12 scenes, as expected with so little data.

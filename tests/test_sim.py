@@ -2,12 +2,13 @@
 import numpy as np
 import pytest
 
-pytest.importorskip("mujoco")
+mujoco = pytest.importorskip("mujoco")
 pytest.importorskip("scipy")
 
 from ita_sim import EnvConfig, HouseEnv, assets, tasks  # noqa: E402
 from ita_sim.expert import Expert  # noqa: E402
 from ita_sim.robot import HOME, Kinematics, rotmat, rotvec  # noqa: E402
+from ita_sim.rooms import VISIBLE  # noqa: E402
 
 try:
     ROOMS = assets.list_rooms("train") if assets.robot_xml().exists() else []
@@ -57,6 +58,20 @@ def test_inverse_kinematics_reaches_the_pose():
         q = kin.ik(q, goal, rot)
     p, R = kin.fk(q)
     assert np.linalg.norm(p - goal) < 2e-3 and np.linalg.norm(rotvec(rot @ R.T)) < 0.02
+
+
+@needs_assets
+def test_objects_stand_on_something_visible():
+    """Some rooms have physics shapes that cannot be seen; objects on them would seem to float."""
+    env = HouseEnv(EnvConfig(split="train", images=False))
+    for seed, room in enumerate([r for r in (3, 304, 220, 405) if r in ROOMS]):
+        env.reset(seed, room=room)
+        s, gid = env.scene, np.zeros(1, np.int32)
+        cells = s.spot.cells[:: max(1, len(s.spot.cells) // 40)]
+        for x, y in cells:
+            start = np.array([x, y, s.spot.height + 0.5])
+            seen = mujoco.mj_ray(s.m, s.d, start, np.array([0, 0, -1.0]), VISIBLE, 1, -1, gid)
+            assert 0 <= seen < 0.515, f"nothing visible under the objects in room {room}"
 
 
 @needs_assets

@@ -10,11 +10,12 @@ from ita_sim import assets
 
 CELL = 0.04
 COLLISION = np.array([0, 0, 0, 1, 1, 1], np.uint8)       # geom groups that hold the physics shapes
+VISIBLE = np.array([1, 1, 1, 0, 0, 0], np.uint8)         # geom groups that the cameras show
 NOT_A_TABLE = ("chair", "stool", "bed", "sofa", "ottoman", "sink", "toilet", "bath", "basin", "faucet",
                "garbage", "hamper", "pillow", "lamp", "laptop", "television", "plant", "box", "burner",
                "stair", "microwave", "toaster", "coffeemachine", "fridge", "washing", "dryer", "door", "window")
 LOOSE_TABLES = ("DiningTable", "CoffeeTable", "SideTable", "Desk", "Dresser", "TVStand", "ShelvingUnit")
-VERSION = 6
+VERSION = 7
 
 
 @dataclass
@@ -98,15 +99,17 @@ class RoomMap:
         table, inside = np.zeros(n, bool), np.zeros(n, bool)
         for i in range(n[0]):
             for j in range(n[1]):
-                r = ray(i, j, ground + 1.25, down, COLLISION)
-                if r < 0:
+                r_down = ray(i, j, ground + 1.25, down, COLLISION)
+                if r_down < 0:
                     continue
-                height[i, j], g = ground + 1.25 - r, gid[0]
+                height[i, j], g = ground + 1.25 - r_down, gid[0]
                 r = ray(i, j, height[i, j] + 0.01, up, COLLISION)
                 above[i, j] = 9.0 if r < 0 else r
                 inside[i, j] = ray(i, j, ground + 1.25, up, None) >= 0
+                # some physics shapes are invisible or close the hole of a sink: objects would seem to float
+                real = abs(ray(i, j, ground + 1.25, down, VISIBLE) - r_down) < 0.01
                 table[i, j] = (ok[m.geom_bodyid[g]] and 0.35 < height[i, j] - ground < 1.1
-                               and above[i, j] > 0.75 and inside[i, j])
+                               and above[i, j] > 0.75 and inside[i, j] and real)
         # rays miss thin things such as knives, so mark everything that is loose with its full outline
         for g in range(m.ngeom):
             b = m.geom_bodyid[g]
