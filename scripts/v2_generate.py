@@ -1,0 +1,161 @@
+"""Make demonstrations with the scripted robot and keep only the clean ones.
+
+    python scripts/v2_generate.py --out ~/ita_data/demos --demos 100 --workers 5
+    python scripts/v2_generate.py --out ~/ita_data/demos --check --replay 10
+
+Run the first line again to continue after a stop, or with a higher --demos to add more. It ends by itself when
+the disk is nearly full. To end it early, press Ctrl+C or make a file called STOP in the output folder.
+Only training rooms and training objects are used.
+"""
+import argparse
+import collections
+import json
+import multiprocessing as mp
+import shutil
+import sys
+import time
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ita_sim import EnvConfig, HouseEnv  # noqa: E402
+from ita_sim.record import check_demo, folder, make_demo, replay_demo  # noqa: E402
+
+_env = None
+
+
+def work(seed, root, push):
+    global _env
+    if _env is None:
+        _env = HouseEnv(EnvConfig(split="train"))
+    t = time.time()
+    try:
+        row = make_demo(_env, seed, root, push)
+    except Exception as e:                       # one bad seed must not end a run of days
+        row = dict(seed=seed, saved=False, why=f"error {type(e).__name__}: {e}"[:200])
+    return dict(row, sec=round(time.time() - t, 1))
+
+
+def read_list(root):
+    f = root / "seeds.jsonl"
+    rows = {}
+    for line in f.read_text().splitlines() if f.exists() else []:
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:             # half a line after a power cut
+            continue
+        rows[r["seed"]] = r
+    return rows
+
+
+def report(rows):
+    good = [r for r in rows if r["saved"]]
+    print(f"\nsaved {len(good)} of {len(rows)} seeds ({100 * len(good) / max(1, len(rows)):.0f}%)")
+    if not good:
+        return
+    print(f"size {sum(r['kb'] for r in good) / 1024:.0f} MB, {sum(r['kb'] for r in good) / len(good):.0f} KB each, "
+          f"{sum(r['steps'] for r in good) / len(good):.0f} steps each, "
+          f"{sum(r['pushes'] > 0 for r in good)} with a push")
+    for k, f in (("task", lambda r: r["relation"] or "pick"), ("object", lambda r: r["target"].rsplit("_", 1)[0]),
+                 ("room", lambda r: r["room"])):
+        c = collections.Counter(f(r) for r in good)
+        print(f"{k}:", ", ".join(f"{a} {b}" for a, b in sorted(c.items(), key=lambda x: -x[1])))
+    bad = collections.Counter(r["why"][:30] for r in rows if not r["saved"])
+    print("not saved:", dict(bad.most_common(8)))
+
+
+def generate(a, root):
+    for left in root.glob("[0-9]*/[0-9]*.tmp"):  # unfinished demos of a run that was killed
+        shutil.rmtree(left)
+    rows = read_list(root)
+    start = saved = sum(r["saved"] for r in rows.values())
+    seed, t0 = a.first_seed, time.time()
+    f = open(root / "seeds.jsonl", "a", encoding="utf8")
+    f.write("\n" if rows else "")
+    stop = crashes = 0
+    pool, running = None, {}
+    print(f"{saved} demos present, goal {a.demos}", flush=True)
+    try:
+        while True:
+            if (root / "STOP").exists():
+                stop = stop or "STOP file found"
+            if shutil.disk_usage(root).free < a.keep_free * 2**30:
+                stop = stop or f"less than {a.keep_free} GB free on this disk"
+            if pool is None:
+                pool = ProcessPoolExecutor(a.workers, mp_context=mp.get_context("spawn"), max_tasks_per_child=50)
+            while not stop and saved + len(running) < a.demos and len(running) < 2 * a.workers:
+                if seed not in rows:
+                    running[pool.submit(work, seed, str(root), a.push)] = seed
+                seed += 1
+            if not running:
+                break
+            for job in wait(running, return_when=FIRST_COMPLETED).done:
+                s = running.pop(job)
+                try:
+                    r = job.result()
+                except BrokenProcessPool:        # a worker died; its neighbours are lost too, so do them again
+                    crashes += 1
+                    print(f"a worker died near seed {s}, starting again ({crashes})", flush=True)
+                    if crashes > 20:
+                        raise
+                    pool.shutdown(cancel_futures=True)
+                    pool, seed, running = None, min([s, *running.values()]), {}
+                    if crashes % 3 == 0:         # the same seed may be the reason
+                        rows[seed] = dict(seed=seed, saved=False, why="worker died")
+                        f.write(json.dumps(rows[seed]) + "\n")
+                    break
+                rows[s] = r
+                saved += r["saved"]
+                f.write(json.dumps(r) + "\n")
+                f.flush()
+                if len(rows) % a.every == 0:
+                    rate = (saved - start) / (time.time() - t0) * 3600
+                    left = (a.demos - saved) / max(rate, 1e-9)
+                    print(f"{time.strftime('%H:%M')} saved {saved}/{a.demos}, {rate:.0f} per hour, "
+                          f"{left:.1f} h left", flush=True)
+    except KeyboardInterrupt:
+        stop = "stopped by hand"
+    finally:
+        if pool:
+            pool.shutdown(cancel_futures=True)
+        f.close()
+    if stop:
+        print("ended early:", stop)
+    print(f"{saved - start} new demos in {(time.time() - t0) / 60:.1f} min")
+    report(list(rows.values()))
+
+
+def check(a, root):
+    good = [r for r in read_list(root).values() if r["saved"]]
+    with mp.get_context("spawn").Pool(a.workers) as p:
+        found = p.map(check_demo, [folder(root, r["seed"]) for r in good], chunksize=8)
+    bad = [(r["seed"], w) for r, w in zip(good, found) if w]
+    print(f"checked {len(good)} demos, {len(bad)} with a problem", bad[:10])
+    on_disk = {int(p.name) for p in root.glob("[0-9]*/*") if p.name.isdigit()}
+    print("folders without a line in the list:", len(on_disk - {r["seed"] for r in good}))
+    if a.replay and good:
+        env = HouseEnv(EnvConfig(split="train", images=False))
+        step = max(1, len(good) // a.replay)
+        res = [(r["seed"], *replay_demo(env, folder(root, r["seed"]))) for r in good[::step][:a.replay]]
+        print(f"replayed {len(res)}, success {sum(ok for _, ok, _ in res)}, "
+              f"largest difference in hand position {1000 * max(x for *_, x in res):.3f} mm")
+        print("replay failed for", [s for s, ok, _ in res if not ok])
+    report(list(read_list(root).values()))
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("--out", required=True)
+    p.add_argument("--demos", type=int, default=100, help="how many clean demos the folder should hold in the end")
+    p.add_argument("--workers", type=int, default=5)
+    p.add_argument("--first-seed", type=int, default=100_000, help="seeds below this are for tests")
+    p.add_argument("--push", type=float, default=0.4, help="share of demos in which the hand is pushed off its path")
+    p.add_argument("--keep-free", type=float, default=5, help="end when the disk has fewer GB free than this")
+    p.add_argument("--every", type=int, default=20)
+    p.add_argument("--check", action="store_true", help="test the saved demos instead of making new ones")
+    p.add_argument("--replay", type=int, default=0, help="with --check: play this many again in the simulator")
+    a = p.parse_args()
+    root = Path(a.out).expanduser()
+    root.mkdir(parents=True, exist_ok=True)
+    (check if a.check else generate)(a, root)

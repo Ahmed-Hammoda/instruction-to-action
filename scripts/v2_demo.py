@@ -41,7 +41,7 @@ for seed in range(a.seed, a.seed + a.n):
         rows.append(dict(seed=seed, scene=False))
         continue
     t1 = time.time()
-    r = Expert(env).run((lambda o, _: frames.append(np.hstack([o["scene"], o["wrist"]]))) if a.video else None)
+    r = Expert(env).run((lambda o, *_: frames.append(np.hstack([o["scene"], o["wrist"]]))) if a.video else None)
     t = env.task
     rows.append(dict(seed=seed, scene=True, room=env.scene.room, skill=t.skill, target=t.target.item.name,
                      relation=t.relation, command=t.command, success=bool(r["success"]), hits=r["hits"],

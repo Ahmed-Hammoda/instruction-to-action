@@ -15,6 +15,7 @@ class Stuck(RuntimeError):
 class Expert:
     def __init__(self, env: HouseEnv, speed: float = 1.0):
         self.env, self.speed = env, speed
+        self.free = False             # True while the hand moves with nothing close to it
 
     # ---- small moves
     def _go(self, pos, rot, grip, speed=1.0, limit=90):
@@ -92,7 +93,9 @@ class Expert:
         rot = env.kin.top_down(yaw)
         over = grasp.copy()
         over[2] = max(grasp[2] + 0.10, max(s.z_range(p)[1] for p in s.placed) + 0.03)
+        self.free = True
         yield from self._go(base(over), rot, False)
+        self.free = False
         grasp, yaw = self._grasp(t.target)                         # look again: it may have moved a little
         rot = env.kin.top_down(yaw)
         yield from self._go(base(grasp), rot, False, speed=0.6)
@@ -117,21 +120,28 @@ class Expert:
         shift = hand[:2] - s.centre(t.target)[:2]
         hang = hand[2] - s.z_range(t.target)[0]
         put = np.array([*(xy + shift), bottom + hang])
+        self.free = True
         yield from self._go(base([*put[:2], lift[2]]), rot, True, speed=0.8)
+        self.free = False
         yield from self._go(base(put), rot, True, speed=0.5)
         yield from self._wait(False, 7)
         yield from self._go(base(put + 0.12 * UP), rot, False, speed=0.8)
         yield from self._wait(False, env.cfg.hold_steps + 5)
 
-    def run(self, on_step=None) -> dict:
-        """Play the task. on_step(obs, action) is called before every action with what the robot saw."""
+    def run(self, on_step=None, push=None) -> dict:
+        """Play the task.
+
+        push(action, free) may change the action that is executed, to disturb the robot.
+        on_step(obs, action, executed) is called before every action with what the robot saw.
+        """
         env, info, why = self.env, dict(success=False, hits=0, steps=0), ""
         obs = env.observe() if on_step else None
         try:
             for a in self.actions():
+                x = push(a, self.free) if push else a
                 if on_step:
-                    on_step(obs, a)
-                obs, done, info = env.step(a)
+                    on_step(obs, a, x)
+                obs, done, info = env.step(x)
                 if done:
                     break
         except Stuck as e:

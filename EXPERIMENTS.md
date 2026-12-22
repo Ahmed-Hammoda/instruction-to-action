@@ -1763,3 +1763,25 @@ Times on the laptop with five processes and no images: about 5 s to build a scen
 
 Reproduce with `scripts/v2_fetch_assets.py`, then `scripts/v2_demo.py` (seeds 1000–1199 with `--split train`,
 5000–5099 with `--split test`). Tests are in `tests/test_sim.py`.
+
+## 17. Demo generator (22 December 2026)
+
+`scripts/v2_generate.py` plays random training scenes with the scripted demonstrator and saves only clean runs.
+Each demo holds two camera videos (320x240, 15 per second) and, for every action, the arm state, the action, the
+object positions and the camera positions in the robot base frame. Tasks are drawn with equal shares for pick,
+on, in and next to. The room is fixed per seed. In 40% of the runs the hand is pushed off its path once or twice
+while it moves freely. The saved label stays the correct action.
+
+| Laptop test, five processes | Result |
+|---|---:|
+| Seeds that gave a clean demo | 100/104 |
+| Demos with a problem in the file check | 0/100 |
+| Replays from seed and saved actions that succeed | 25/25 |
+| Largest hand position difference in a replay | 0.000 mm |
+| Size per demo | 390 KB |
+| Speed | about 530 per hour |
+| Memory in use on the whole system | 10.4 GB |
+
+Stop and resume, tested on an earlier 100-demo run: after a hard kill at 16 demos and a STOP file at 30, the run
+continued to 100 with no lost, repeated or changed demo. That first run replayed only 14 of 15, because actions were
+rounded on saving but not on execution, and it favoured rooms with large tables. Both were fixed before the run above.

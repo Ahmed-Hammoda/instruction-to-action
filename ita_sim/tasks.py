@@ -62,6 +62,18 @@ def sample_words(rng, skill: str, available: set[str], can_pick: set[str]) -> tu
     return pairs[rng.integers(len(pairs))]
 
 
+def balanced_words(rng, available: set[str], can_pick: set[str]) -> tuple[str, str | None, str]:
+    """Like sample_words, but with a fixed share for every kind of task, for making training data."""
+    relation = str(rng.choice(["", "on", "in", "next to"], p=[0.25, 0.25, 0.25, 0.25]))
+    if not relation:
+        return str(rng.choice(sorted(can_pick))), None, ""
+    pairs = [(a, b) for a in sorted(can_pick) for b in sorted(available) if a != b and (
+        relation == "next to" or (KINDS[b].holds == relation
+                                  and (KINDS[a].small if relation == "in" else a != "bowl")))]
+    a, b = pairs[rng.integers(len(pairs))]
+    return a, b, relation
+
+
 def command(rng, skill, a, b, relation) -> str:
     texts = PICK if skill == "pick" else PLACE[relation]
     return str(rng.choice(texts)).format(a=a, b=b)

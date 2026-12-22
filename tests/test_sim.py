@@ -86,3 +86,30 @@ def test_doing_nothing_does_not_succeed():
         assert not info["success"] and info["hits"] == 0
         assert set(obs) == {"command", "q", "hand_pos", "hand_rot", "grip"}      # nothing from the simulator's truth
     env.close()
+
+
+def test_training_mix_is_even():
+    rng = np.random.default_rng(0)
+    can_pick = {k.word for k in assets.KINDS.values() if k.grasp != "none"}
+    seen = [tasks.balanced_words(rng, set(assets.KINDS), can_pick) for _ in range(2000)]
+    for rel in ("", "on", "in", "next to"):
+        assert 0.2 < np.mean([r == rel for *_, r in seen]) < 0.3
+    assert all(a != b and (r != "in" or assets.KINDS[a].small) for a, b, r in seen)
+
+
+@needs_assets
+def test_saved_demo_can_be_read_and_replayed(tmp_path):
+    from ita_sim import record
+    env = HouseEnv(EnvConfig(rooms=(ROOMS[0],)))
+    for seed in range(100, 110):
+        row = record.make_demo(env, seed, tmp_path, push_chance=1.0)
+        if row["saved"]:
+            break
+    assert row["saved"]
+    path = record.folder(tmp_path, seed)
+    assert record.check_demo(path) == ""
+    ok, difference = record.replay_demo(env, path)
+    assert ok and difference < 1e-6
+    (path / "wrist.mp4").write_bytes(b"broken")
+    assert record.check_demo(path) != ""
+    env.close()
