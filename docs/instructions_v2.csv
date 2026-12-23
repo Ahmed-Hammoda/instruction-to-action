@@ -1,0 +1,450 @@
+instruction,trained,task,object,place
+pick up the apple,yes,pick up,apple,
+lift the apple,yes,pick up,apple,
+grab the apple,yes,pick up,apple,
+take the apple,yes,pick up,apple,
+pick up the tomato,yes,pick up,tomato,
+lift the tomato,yes,pick up,tomato,
+grab the tomato,yes,pick up,tomato,
+take the tomato,yes,pick up,tomato,
+pick up the potato,yes,pick up,potato,
+lift the potato,yes,pick up,potato,
+grab the potato,yes,pick up,potato,
+take the potato,yes,pick up,potato,
+pick up the egg,yes,pick up,egg,
+lift the egg,yes,pick up,egg,
+grab the egg,yes,pick up,egg,
+take the egg,yes,pick up,egg,
+pick up the mug,yes,pick up,mug,
+lift the mug,yes,pick up,mug,
+grab the mug,yes,pick up,mug,
+take the mug,yes,pick up,mug,
+pick up the cup,yes,pick up,cup,
+lift the cup,yes,pick up,cup,
+grab the cup,yes,pick up,cup,
+take the cup,yes,pick up,cup,
+pick up the soap bottle,yes,pick up,soap bottle,
+lift the soap bottle,yes,pick up,soap bottle,
+grab the soap bottle,yes,pick up,soap bottle,
+take the soap bottle,yes,pick up,soap bottle,
+pick up the salt shaker,yes,pick up,salt shaker,
+lift the salt shaker,yes,pick up,salt shaker,
+grab the salt shaker,yes,pick up,salt shaker,
+take the salt shaker,yes,pick up,salt shaker,
+pick up the pepper shaker,yes,pick up,pepper shaker,
+lift the pepper shaker,yes,pick up,pepper shaker,
+grab the pepper shaker,yes,pick up,pepper shaker,
+take the pepper shaker,yes,pick up,pepper shaker,
+pick up the sponge,yes,pick up,sponge,
+lift the sponge,yes,pick up,sponge,
+grab the sponge,yes,pick up,sponge,
+take the sponge,yes,pick up,sponge,
+pick up the bowl,yes,pick up,bowl,
+lift the bowl,yes,pick up,bowl,
+grab the bowl,yes,pick up,bowl,
+take the bowl,yes,pick up,bowl,
+put the apple in the bowl,yes,in,apple,bowl
+place the apple in the bowl,yes,in,apple,bowl
+pick up the apple and put it in the bowl,yes,in,apple,bowl
+put the tomato in the bowl,no,in,tomato,bowl
+place the tomato in the bowl,no,in,tomato,bowl
+pick up the tomato and put it in the bowl,no,in,tomato,bowl
+put the potato in the bowl,yes,in,potato,bowl
+place the potato in the bowl,yes,in,potato,bowl
+pick up the potato and put it in the bowl,yes,in,potato,bowl
+put the egg in the bowl,yes,in,egg,bowl
+place the egg in the bowl,yes,in,egg,bowl
+pick up the egg and put it in the bowl,yes,in,egg,bowl
+put the apple on the plate,no,on,apple,plate
+place the apple on the plate,no,on,apple,plate
+pick up the apple and put it on the plate,no,on,apple,plate
+put the tomato on the plate,yes,on,tomato,plate
+place the tomato on the plate,yes,on,tomato,plate
+pick up the tomato and put it on the plate,yes,on,tomato,plate
+put the potato on the plate,yes,on,potato,plate
+place the potato on the plate,yes,on,potato,plate
+pick up the potato and put it on the plate,yes,on,potato,plate
+put the egg on the plate,yes,on,egg,plate
+place the egg on the plate,yes,on,egg,plate
+pick up the egg and put it on the plate,yes,on,egg,plate
+put the mug on the plate,yes,on,mug,plate
+place the mug on the plate,yes,on,mug,plate
+pick up the mug and put it on the plate,yes,on,mug,plate
+put the cup on the plate,no,on,cup,plate
+place the cup on the plate,no,on,cup,plate
+pick up the cup and put it on the plate,no,on,cup,plate
+put the soap bottle on the plate,yes,on,soap bottle,plate
+place the soap bottle on the plate,yes,on,soap bottle,plate
+pick up the soap bottle and put it on the plate,yes,on,soap bottle,plate
+put the salt shaker on the plate,yes,on,salt shaker,plate
+place the salt shaker on the plate,yes,on,salt shaker,plate
+pick up the salt shaker and put it on the plate,yes,on,salt shaker,plate
+put the pepper shaker on the plate,yes,on,pepper shaker,plate
+place the pepper shaker on the plate,yes,on,pepper shaker,plate
+pick up the pepper shaker and put it on the plate,yes,on,pepper shaker,plate
+put the sponge on the plate,yes,on,sponge,plate
+place the sponge on the plate,yes,on,sponge,plate
+pick up the sponge and put it on the plate,yes,on,sponge,plate
+put the apple next to the tomato,yes,next to,apple,tomato
+place the apple beside the tomato,yes,next to,apple,tomato
+move the apple next to the tomato,yes,next to,apple,tomato
+put the apple next to the potato,yes,next to,apple,potato
+place the apple beside the potato,yes,next to,apple,potato
+move the apple next to the potato,yes,next to,apple,potato
+put the apple next to the egg,yes,next to,apple,egg
+place the apple beside the egg,yes,next to,apple,egg
+move the apple next to the egg,yes,next to,apple,egg
+put the apple next to the mug,yes,next to,apple,mug
+place the apple beside the mug,yes,next to,apple,mug
+move the apple next to the mug,yes,next to,apple,mug
+put the apple next to the cup,no,next to,apple,cup
+place the apple beside the cup,no,next to,apple,cup
+move the apple next to the cup,no,next to,apple,cup
+put the apple next to the soap bottle,yes,next to,apple,soap bottle
+place the apple beside the soap bottle,yes,next to,apple,soap bottle
+move the apple next to the soap bottle,yes,next to,apple,soap bottle
+put the apple next to the salt shaker,yes,next to,apple,salt shaker
+place the apple beside the salt shaker,yes,next to,apple,salt shaker
+move the apple next to the salt shaker,yes,next to,apple,salt shaker
+put the apple next to the pepper shaker,no,next to,apple,pepper shaker
+place the apple beside the pepper shaker,no,next to,apple,pepper shaker
+move the apple next to the pepper shaker,no,next to,apple,pepper shaker
+put the apple next to the sponge,yes,next to,apple,sponge
+place the apple beside the sponge,yes,next to,apple,sponge
+move the apple next to the sponge,yes,next to,apple,sponge
+put the apple next to the bowl,no,next to,apple,bowl
+place the apple beside the bowl,no,next to,apple,bowl
+move the apple next to the bowl,no,next to,apple,bowl
+put the apple next to the plate,yes,next to,apple,plate
+place the apple beside the plate,yes,next to,apple,plate
+move the apple next to the plate,yes,next to,apple,plate
+put the tomato next to the apple,no,next to,tomato,apple
+place the tomato beside the apple,no,next to,tomato,apple
+move the tomato next to the apple,no,next to,tomato,apple
+put the tomato next to the potato,yes,next to,tomato,potato
+place the tomato beside the potato,yes,next to,tomato,potato
+move the tomato next to the potato,yes,next to,tomato,potato
+put the tomato next to the egg,yes,next to,tomato,egg
+place the tomato beside the egg,yes,next to,tomato,egg
+move the tomato next to the egg,yes,next to,tomato,egg
+put the tomato next to the mug,yes,next to,tomato,mug
+place the tomato beside the mug,yes,next to,tomato,mug
+move the tomato next to the mug,yes,next to,tomato,mug
+put the tomato next to the cup,yes,next to,tomato,cup
+place the tomato beside the cup,yes,next to,tomato,cup
+move the tomato next to the cup,yes,next to,tomato,cup
+put the tomato next to the soap bottle,yes,next to,tomato,soap bottle
+place the tomato beside the soap bottle,yes,next to,tomato,soap bottle
+move the tomato next to the soap bottle,yes,next to,tomato,soap bottle
+put the tomato next to the salt shaker,yes,next to,tomato,salt shaker
+place the tomato beside the salt shaker,yes,next to,tomato,salt shaker
+move the tomato next to the salt shaker,yes,next to,tomato,salt shaker
+put the tomato next to the pepper shaker,yes,next to,tomato,pepper shaker
+place the tomato beside the pepper shaker,yes,next to,tomato,pepper shaker
+move the tomato next to the pepper shaker,yes,next to,tomato,pepper shaker
+put the tomato next to the sponge,yes,next to,tomato,sponge
+place the tomato beside the sponge,yes,next to,tomato,sponge
+move the tomato next to the sponge,yes,next to,tomato,sponge
+put the tomato next to the bowl,yes,next to,tomato,bowl
+place the tomato beside the bowl,yes,next to,tomato,bowl
+move the tomato next to the bowl,yes,next to,tomato,bowl
+put the tomato next to the plate,yes,next to,tomato,plate
+place the tomato beside the plate,yes,next to,tomato,plate
+move the tomato next to the plate,yes,next to,tomato,plate
+put the potato next to the apple,yes,next to,potato,apple
+place the potato beside the apple,yes,next to,potato,apple
+move the potato next to the apple,yes,next to,potato,apple
+put the potato next to the tomato,yes,next to,potato,tomato
+place the potato beside the tomato,yes,next to,potato,tomato
+move the potato next to the tomato,yes,next to,potato,tomato
+put the potato next to the egg,no,next to,potato,egg
+place the potato beside the egg,no,next to,potato,egg
+move the potato next to the egg,no,next to,potato,egg
+put the potato next to the mug,yes,next to,potato,mug
+place the potato beside the mug,yes,next to,potato,mug
+move the potato next to the mug,yes,next to,potato,mug
+put the potato next to the cup,no,next to,potato,cup
+place the potato beside the cup,no,next to,potato,cup
+move the potato next to the cup,no,next to,potato,cup
+put the potato next to the soap bottle,no,next to,potato,soap bottle
+place the potato beside the soap bottle,no,next to,potato,soap bottle
+move the potato next to the soap bottle,no,next to,potato,soap bottle
+put the potato next to the salt shaker,yes,next to,potato,salt shaker
+place the potato beside the salt shaker,yes,next to,potato,salt shaker
+move the potato next to the salt shaker,yes,next to,potato,salt shaker
+put the potato next to the pepper shaker,yes,next to,potato,pepper shaker
+place the potato beside the pepper shaker,yes,next to,potato,pepper shaker
+move the potato next to the pepper shaker,yes,next to,potato,pepper shaker
+put the potato next to the sponge,yes,next to,potato,sponge
+place the potato beside the sponge,yes,next to,potato,sponge
+move the potato next to the sponge,yes,next to,potato,sponge
+put the potato next to the bowl,yes,next to,potato,bowl
+place the potato beside the bowl,yes,next to,potato,bowl
+move the potato next to the bowl,yes,next to,potato,bowl
+put the potato next to the plate,yes,next to,potato,plate
+place the potato beside the plate,yes,next to,potato,plate
+move the potato next to the plate,yes,next to,potato,plate
+put the egg next to the apple,no,next to,egg,apple
+place the egg beside the apple,no,next to,egg,apple
+move the egg next to the apple,no,next to,egg,apple
+put the egg next to the tomato,yes,next to,egg,tomato
+place the egg beside the tomato,yes,next to,egg,tomato
+move the egg next to the tomato,yes,next to,egg,tomato
+put the egg next to the potato,yes,next to,egg,potato
+place the egg beside the potato,yes,next to,egg,potato
+move the egg next to the potato,yes,next to,egg,potato
+put the egg next to the mug,yes,next to,egg,mug
+place the egg beside the mug,yes,next to,egg,mug
+move the egg next to the mug,yes,next to,egg,mug
+put the egg next to the cup,yes,next to,egg,cup
+place the egg beside the cup,yes,next to,egg,cup
+move the egg next to the cup,yes,next to,egg,cup
+put the egg next to the soap bottle,no,next to,egg,soap bottle
+place the egg beside the soap bottle,no,next to,egg,soap bottle
+move the egg next to the soap bottle,no,next to,egg,soap bottle
+put the egg next to the salt shaker,yes,next to,egg,salt shaker
+place the egg beside the salt shaker,yes,next to,egg,salt shaker
+move the egg next to the salt shaker,yes,next to,egg,salt shaker
+put the egg next to the pepper shaker,yes,next to,egg,pepper shaker
+place the egg beside the pepper shaker,yes,next to,egg,pepper shaker
+move the egg next to the pepper shaker,yes,next to,egg,pepper shaker
+put the egg next to the sponge,yes,next to,egg,sponge
+place the egg beside the sponge,yes,next to,egg,sponge
+move the egg next to the sponge,yes,next to,egg,sponge
+put the egg next to the bowl,yes,next to,egg,bowl
+place the egg beside the bowl,yes,next to,egg,bowl
+move the egg next to the bowl,yes,next to,egg,bowl
+put the egg next to the plate,no,next to,egg,plate
+place the egg beside the plate,no,next to,egg,plate
+move the egg next to the plate,no,next to,egg,plate
+put the mug next to the apple,yes,next to,mug,apple
+place the mug beside the apple,yes,next to,mug,apple
+move the mug next to the apple,yes,next to,mug,apple
+put the mug next to the tomato,yes,next to,mug,tomato
+place the mug beside the tomato,yes,next to,mug,tomato
+move the mug next to the tomato,yes,next to,mug,tomato
+put the mug next to the potato,yes,next to,mug,potato
+place the mug beside the potato,yes,next to,mug,potato
+move the mug next to the potato,yes,next to,mug,potato
+put the mug next to the egg,yes,next to,mug,egg
+place the mug beside the egg,yes,next to,mug,egg
+move the mug next to the egg,yes,next to,mug,egg
+put the mug next to the cup,yes,next to,mug,cup
+place the mug beside the cup,yes,next to,mug,cup
+move the mug next to the cup,yes,next to,mug,cup
+put the mug next to the soap bottle,yes,next to,mug,soap bottle
+place the mug beside the soap bottle,yes,next to,mug,soap bottle
+move the mug next to the soap bottle,yes,next to,mug,soap bottle
+put the mug next to the salt shaker,no,next to,mug,salt shaker
+place the mug beside the salt shaker,no,next to,mug,salt shaker
+move the mug next to the salt shaker,no,next to,mug,salt shaker
+put the mug next to the pepper shaker,no,next to,mug,pepper shaker
+place the mug beside the pepper shaker,no,next to,mug,pepper shaker
+move the mug next to the pepper shaker,no,next to,mug,pepper shaker
+put the mug next to the sponge,yes,next to,mug,sponge
+place the mug beside the sponge,yes,next to,mug,sponge
+move the mug next to the sponge,yes,next to,mug,sponge
+put the mug next to the bowl,no,next to,mug,bowl
+place the mug beside the bowl,no,next to,mug,bowl
+move the mug next to the bowl,no,next to,mug,bowl
+put the mug next to the plate,yes,next to,mug,plate
+place the mug beside the plate,yes,next to,mug,plate
+move the mug next to the plate,yes,next to,mug,plate
+put the cup next to the apple,yes,next to,cup,apple
+place the cup beside the apple,yes,next to,cup,apple
+move the cup next to the apple,yes,next to,cup,apple
+put the cup next to the tomato,yes,next to,cup,tomato
+place the cup beside the tomato,yes,next to,cup,tomato
+move the cup next to the tomato,yes,next to,cup,tomato
+put the cup next to the potato,no,next to,cup,potato
+place the cup beside the potato,no,next to,cup,potato
+move the cup next to the potato,no,next to,cup,potato
+put the cup next to the egg,yes,next to,cup,egg
+place the cup beside the egg,yes,next to,cup,egg
+move the cup next to the egg,yes,next to,cup,egg
+put the cup next to the mug,no,next to,cup,mug
+place the cup beside the mug,no,next to,cup,mug
+move the cup next to the mug,no,next to,cup,mug
+put the cup next to the soap bottle,no,next to,cup,soap bottle
+place the cup beside the soap bottle,no,next to,cup,soap bottle
+move the cup next to the soap bottle,no,next to,cup,soap bottle
+put the cup next to the salt shaker,yes,next to,cup,salt shaker
+place the cup beside the salt shaker,yes,next to,cup,salt shaker
+move the cup next to the salt shaker,yes,next to,cup,salt shaker
+put the cup next to the pepper shaker,yes,next to,cup,pepper shaker
+place the cup beside the pepper shaker,yes,next to,cup,pepper shaker
+move the cup next to the pepper shaker,yes,next to,cup,pepper shaker
+put the cup next to the sponge,yes,next to,cup,sponge
+place the cup beside the sponge,yes,next to,cup,sponge
+move the cup next to the sponge,yes,next to,cup,sponge
+put the cup next to the bowl,yes,next to,cup,bowl
+place the cup beside the bowl,yes,next to,cup,bowl
+move the cup next to the bowl,yes,next to,cup,bowl
+put the cup next to the plate,yes,next to,cup,plate
+place the cup beside the plate,yes,next to,cup,plate
+move the cup next to the plate,yes,next to,cup,plate
+put the soap bottle next to the apple,yes,next to,soap bottle,apple
+place the soap bottle beside the apple,yes,next to,soap bottle,apple
+move the soap bottle next to the apple,yes,next to,soap bottle,apple
+put the soap bottle next to the tomato,no,next to,soap bottle,tomato
+place the soap bottle beside the tomato,no,next to,soap bottle,tomato
+move the soap bottle next to the tomato,no,next to,soap bottle,tomato
+put the soap bottle next to the potato,yes,next to,soap bottle,potato
+place the soap bottle beside the potato,yes,next to,soap bottle,potato
+move the soap bottle next to the potato,yes,next to,soap bottle,potato
+put the soap bottle next to the egg,yes,next to,soap bottle,egg
+place the soap bottle beside the egg,yes,next to,soap bottle,egg
+move the soap bottle next to the egg,yes,next to,soap bottle,egg
+put the soap bottle next to the mug,yes,next to,soap bottle,mug
+place the soap bottle beside the mug,yes,next to,soap bottle,mug
+move the soap bottle next to the mug,yes,next to,soap bottle,mug
+put the soap bottle next to the cup,no,next to,soap bottle,cup
+place the soap bottle beside the cup,no,next to,soap bottle,cup
+move the soap bottle next to the cup,no,next to,soap bottle,cup
+put the soap bottle next to the salt shaker,yes,next to,soap bottle,salt shaker
+place the soap bottle beside the salt shaker,yes,next to,soap bottle,salt shaker
+move the soap bottle next to the salt shaker,yes,next to,soap bottle,salt shaker
+put the soap bottle next to the pepper shaker,yes,next to,soap bottle,pepper shaker
+place the soap bottle beside the pepper shaker,yes,next to,soap bottle,pepper shaker
+move the soap bottle next to the pepper shaker,yes,next to,soap bottle,pepper shaker
+put the soap bottle next to the sponge,yes,next to,soap bottle,sponge
+place the soap bottle beside the sponge,yes,next to,soap bottle,sponge
+move the soap bottle next to the sponge,yes,next to,soap bottle,sponge
+put the soap bottle next to the bowl,yes,next to,soap bottle,bowl
+place the soap bottle beside the bowl,yes,next to,soap bottle,bowl
+move the soap bottle next to the bowl,yes,next to,soap bottle,bowl
+put the soap bottle next to the plate,no,next to,soap bottle,plate
+place the soap bottle beside the plate,no,next to,soap bottle,plate
+move the soap bottle next to the plate,no,next to,soap bottle,plate
+put the salt shaker next to the apple,yes,next to,salt shaker,apple
+place the salt shaker beside the apple,yes,next to,salt shaker,apple
+move the salt shaker next to the apple,yes,next to,salt shaker,apple
+put the salt shaker next to the tomato,no,next to,salt shaker,tomato
+place the salt shaker beside the tomato,no,next to,salt shaker,tomato
+move the salt shaker next to the tomato,no,next to,salt shaker,tomato
+put the salt shaker next to the potato,yes,next to,salt shaker,potato
+place the salt shaker beside the potato,yes,next to,salt shaker,potato
+move the salt shaker next to the potato,yes,next to,salt shaker,potato
+put the salt shaker next to the egg,yes,next to,salt shaker,egg
+place the salt shaker beside the egg,yes,next to,salt shaker,egg
+move the salt shaker next to the egg,yes,next to,salt shaker,egg
+put the salt shaker next to the mug,no,next to,salt shaker,mug
+place the salt shaker beside the mug,no,next to,salt shaker,mug
+move the salt shaker next to the mug,no,next to,salt shaker,mug
+put the salt shaker next to the cup,yes,next to,salt shaker,cup
+place the salt shaker beside the cup,yes,next to,salt shaker,cup
+move the salt shaker next to the cup,yes,next to,salt shaker,cup
+put the salt shaker next to the soap bottle,yes,next to,salt shaker,soap bottle
+place the salt shaker beside the soap bottle,yes,next to,salt shaker,soap bottle
+move the salt shaker next to the soap bottle,yes,next to,salt shaker,soap bottle
+put the salt shaker next to the pepper shaker,yes,next to,salt shaker,pepper shaker
+place the salt shaker beside the pepper shaker,yes,next to,salt shaker,pepper shaker
+move the salt shaker next to the pepper shaker,yes,next to,salt shaker,pepper shaker
+put the salt shaker next to the sponge,yes,next to,salt shaker,sponge
+place the salt shaker beside the sponge,yes,next to,salt shaker,sponge
+move the salt shaker next to the sponge,yes,next to,salt shaker,sponge
+put the salt shaker next to the bowl,yes,next to,salt shaker,bowl
+place the salt shaker beside the bowl,yes,next to,salt shaker,bowl
+move the salt shaker next to the bowl,yes,next to,salt shaker,bowl
+put the salt shaker next to the plate,no,next to,salt shaker,plate
+place the salt shaker beside the plate,no,next to,salt shaker,plate
+move the salt shaker next to the plate,no,next to,salt shaker,plate
+put the pepper shaker next to the apple,yes,next to,pepper shaker,apple
+place the pepper shaker beside the apple,yes,next to,pepper shaker,apple
+move the pepper shaker next to the apple,yes,next to,pepper shaker,apple
+put the pepper shaker next to the tomato,yes,next to,pepper shaker,tomato
+place the pepper shaker beside the tomato,yes,next to,pepper shaker,tomato
+move the pepper shaker next to the tomato,yes,next to,pepper shaker,tomato
+put the pepper shaker next to the potato,no,next to,pepper shaker,potato
+place the pepper shaker beside the potato,no,next to,pepper shaker,potato
+move the pepper shaker next to the potato,no,next to,pepper shaker,potato
+put the pepper shaker next to the egg,yes,next to,pepper shaker,egg
+place the pepper shaker beside the egg,yes,next to,pepper shaker,egg
+move the pepper shaker next to the egg,yes,next to,pepper shaker,egg
+put the pepper shaker next to the mug,yes,next to,pepper shaker,mug
+place the pepper shaker beside the mug,yes,next to,pepper shaker,mug
+move the pepper shaker next to the mug,yes,next to,pepper shaker,mug
+put the pepper shaker next to the cup,yes,next to,pepper shaker,cup
+place the pepper shaker beside the cup,yes,next to,pepper shaker,cup
+move the pepper shaker next to the cup,yes,next to,pepper shaker,cup
+put the pepper shaker next to the soap bottle,yes,next to,pepper shaker,soap bottle
+place the pepper shaker beside the soap bottle,yes,next to,pepper shaker,soap bottle
+move the pepper shaker next to the soap bottle,yes,next to,pepper shaker,soap bottle
+put the pepper shaker next to the salt shaker,yes,next to,pepper shaker,salt shaker
+place the pepper shaker beside the salt shaker,yes,next to,pepper shaker,salt shaker
+move the pepper shaker next to the salt shaker,yes,next to,pepper shaker,salt shaker
+put the pepper shaker next to the sponge,yes,next to,pepper shaker,sponge
+place the pepper shaker beside the sponge,yes,next to,pepper shaker,sponge
+move the pepper shaker next to the sponge,yes,next to,pepper shaker,sponge
+put the pepper shaker next to the bowl,no,next to,pepper shaker,bowl
+place the pepper shaker beside the bowl,no,next to,pepper shaker,bowl
+move the pepper shaker next to the bowl,no,next to,pepper shaker,bowl
+put the pepper shaker next to the plate,yes,next to,pepper shaker,plate
+place the pepper shaker beside the plate,yes,next to,pepper shaker,plate
+move the pepper shaker next to the plate,yes,next to,pepper shaker,plate
+put the sponge next to the apple,yes,next to,sponge,apple
+place the sponge beside the apple,yes,next to,sponge,apple
+move the sponge next to the apple,yes,next to,sponge,apple
+put the sponge next to the tomato,yes,next to,sponge,tomato
+place the sponge beside the tomato,yes,next to,sponge,tomato
+move the sponge next to the tomato,yes,next to,sponge,tomato
+put the sponge next to the potato,yes,next to,sponge,potato
+place the sponge beside the potato,yes,next to,sponge,potato
+move the sponge next to the potato,yes,next to,sponge,potato
+put the sponge next to the egg,yes,next to,sponge,egg
+place the sponge beside the egg,yes,next to,sponge,egg
+move the sponge next to the egg,yes,next to,sponge,egg
+put the sponge next to the mug,yes,next to,sponge,mug
+place the sponge beside the mug,yes,next to,sponge,mug
+move the sponge next to the mug,yes,next to,sponge,mug
+put the sponge next to the cup,yes,next to,sponge,cup
+place the sponge beside the cup,yes,next to,sponge,cup
+move the sponge next to the cup,yes,next to,sponge,cup
+put the sponge next to the soap bottle,yes,next to,sponge,soap bottle
+place the sponge beside the soap bottle,yes,next to,sponge,soap bottle
+move the sponge next to the soap bottle,yes,next to,sponge,soap bottle
+put the sponge next to the salt shaker,yes,next to,sponge,salt shaker
+place the sponge beside the salt shaker,yes,next to,sponge,salt shaker
+move the sponge next to the salt shaker,yes,next to,sponge,salt shaker
+put the sponge next to the pepper shaker,yes,next to,sponge,pepper shaker
+place the sponge beside the pepper shaker,yes,next to,sponge,pepper shaker
+move the sponge next to the pepper shaker,yes,next to,sponge,pepper shaker
+put the sponge next to the bowl,yes,next to,sponge,bowl
+place the sponge beside the bowl,yes,next to,sponge,bowl
+move the sponge next to the bowl,yes,next to,sponge,bowl
+put the sponge next to the plate,yes,next to,sponge,plate
+place the sponge beside the plate,yes,next to,sponge,plate
+move the sponge next to the plate,yes,next to,sponge,plate
+put the bowl next to the apple,no,next to,bowl,apple
+place the bowl beside the apple,no,next to,bowl,apple
+move the bowl next to the apple,no,next to,bowl,apple
+put the bowl next to the tomato,yes,next to,bowl,tomato
+place the bowl beside the tomato,yes,next to,bowl,tomato
+move the bowl next to the tomato,yes,next to,bowl,tomato
+put the bowl next to the potato,no,next to,bowl,potato
+place the bowl beside the potato,no,next to,bowl,potato
+move the bowl next to the potato,no,next to,bowl,potato
+put the bowl next to the egg,no,next to,bowl,egg
+place the bowl beside the egg,no,next to,bowl,egg
+move the bowl next to the egg,no,next to,bowl,egg
+put the bowl next to the mug,yes,next to,bowl,mug
+place the bowl beside the mug,yes,next to,bowl,mug
+move the bowl next to the mug,yes,next to,bowl,mug
+put the bowl next to the cup,yes,next to,bowl,cup
+place the bowl beside the cup,yes,next to,bowl,cup
+move the bowl next to the cup,yes,next to,bowl,cup
+put the bowl next to the soap bottle,yes,next to,bowl,soap bottle
+place the bowl beside the soap bottle,yes,next to,bowl,soap bottle
+move the bowl next to the soap bottle,yes,next to,bowl,soap bottle
+put the bowl next to the salt shaker,yes,next to,bowl,salt shaker
+place the bowl beside the salt shaker,yes,next to,bowl,salt shaker
+move the bowl next to the salt shaker,yes,next to,bowl,salt shaker
+put the bowl next to the pepper shaker,yes,next to,bowl,pepper shaker
+place the bowl beside the pepper shaker,yes,next to,bowl,pepper shaker
+move the bowl next to the pepper shaker,yes,next to,bowl,pepper shaker
+put the bowl next to the sponge,yes,next to,bowl,sponge
+place the bowl beside the sponge,yes,next to,bowl,sponge
+move the bowl next to the sponge,yes,next to,bowl,sponge
+put the bowl next to the plate,yes,next to,bowl,plate
+place the bowl beside the plate,yes,next to,bowl,plate
+move the bowl next to the plate,yes,next to,bowl,plate

@@ -75,10 +75,34 @@ def long_waits(action, demo, most: int = 5):
     return still & (count >= most)
 
 
-class Demos(torch.utils.data.Dataset):
-    """One example per step. part: train, val (every 50th demo, by seed) or all."""
+class Order(torch.utils.data.Sampler):
+    """The batches of a whole training, one round after the other, each round shuffled anew.
 
-    def __init__(self, folder, part: str = "train", horizon: int = 16):
+    The order depends only on the seed, so a stopped training can continue with exactly the batch that was next.
+    """
+
+    def __init__(self, n, batch, seed, start, stop):
+        self.n, self.batch, self.seed, self.start, self.stop = n, min(batch, n), seed, start, stop
+
+    def __len__(self):
+        return self.stop - self.start
+
+    def __iter__(self):
+        per_round, now = self.n // self.batch, -1
+        for step in range(self.start, self.stop):
+            r, i = divmod(step, per_round)
+            if r != now:
+                now, order = r, torch.randperm(self.n, generator=torch.Generator().manual_seed(1_000_003 * self.seed + r))
+            yield order[i * self.batch:(i + 1) * self.batch].tolist()
+
+
+class Demos(torch.utils.data.Dataset):
+    """One example per step. part: train, val (every 50th demo, by seed) or all.
+
+    without: (object, destination, relation) combinations that must not be used, see held_out.py.
+    """
+
+    def __init__(self, folder, part: str = "train", horizon: int = 16, without=()):
         self.folder, self.horizon, self.file = Path(folder), horizon, None
         with np.load(self.folder / "steps.npz") as z:
             self.z = {k: z[k] for k in z.files}
@@ -90,6 +114,8 @@ class Demos(torch.utils.data.Dataset):
         self.z["first"] = np.searchsorted(self.z["demo"], np.arange(len(self.metas) + 1))
         val = np.array([m["seed"] % 50 == 0 for m in self.metas])
         chosen = np.ones(len(val), bool) if part == "all" else val if part == "val" else ~val
+        if without:
+            chosen = chosen & ~np.array([tuple(m["words"]) in set(without) for m in self.metas])
         self.demos = np.flatnonzero(chosen)
         self.steps = np.flatnonzero(chosen[self.z["demo"]] & self.z["learn"])
 

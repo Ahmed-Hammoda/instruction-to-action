@@ -1891,3 +1891,170 @@ Simulator test of the best model, 200 seeds per split, seeds without a valid sce
 - 104 failures, all ran out of time (300 steps). In 77 the object was never lifted.
 - Weak objects (both splits): sponge 1 / 12 (only in train), soap bottle 11 / 22, salt shaker 6 / 12 (only in train).
   Potato: 17 / 34 in train, 29 / 35 in val. The cause is not known yet.
+
+**What the test covers.** Every combination of object, relation and destination in this test (66 in train, 55 in val) also
+occurs in the training demos (146 combinations, at least 8 demos for each tested one), and so does every sentence. The test
+measures new rooms, new object models and new positions, not new combinations or new wordings.
+
+**Why the sponge and long potatoes fail.** All 350 test scenes were rebuilt, and the turn the teacher would make to close the
+fingers across the narrow side was computed. Long = one side more than 15% longer than the other.
+
+| Object seen from above | turn needed | solved | lifted |
+|---|---|---:|---:|
+| round | any | 184 / 244 (75%) | 197 |
+| long | 0 to 60 degrees | 51 / 75 (68%) | 55 |
+| long | 60 to 90 degrees | 11 / 31 (35%) | 11 |
+
+Close to 90 degrees the teacher turns left in some scenes and right in others that look almost the same. Regression may average
+the two and turn too little. This fits the numbers but is not proven: large turns could also just be harder. The sponge is
+also only about 1 cm narrower than the open hand and fails at small turns too. The teacher itself solves the sponge in
+75% of the seeds, so it can be done. A mixture or flow last layer can keep both ways apart, which makes that comparison worth running.
+
+## 22. What run 1 did wrong, and the setup of runs 2A and 2B (23 December 2026)
+
+**The failures in which the object was lifted** (27 of 104) were played again and filmed; 23 failed again.
+
+| Seen | Change |
+|---|---|
+| Scoring error: a potato leaning in the bowl counted as a failure, because heights come from a box around the object and the box of a leaning object reaches 1 to 2 cm too low | tolerance 4 cm instead of 1 to 2.5 cm (`LEAN` in `ita_sim/tasks.py`). The 70% of section 21 is therefore slightly too low; run 1 is tested again |
+| The object is missed or lost, the hand goes on to the destination empty, opens and stays there | 3,000 new demos with a late mistake (`--late`): the hand travels empty or loses the object, then goes back and takes it |
+| The bowl is knocked over with the object in the hand | only more data |
+
+**Error in the second-try demos.** In about 1,600 of 6,021 the planned miss held the object after all (a sponge at its end, a mug at its
+rim; finger position between 0.05 and 0.9), and the teacher opened the hand again. That teaches to let go of a good grasp. These demos are skipped
+when packing, and the teacher now rejects such cases.
+
+**Data:** 30,000 demos (0 bad files) + 3,000 with late mistakes, minus the demos above, minus 30 of 146 combinations.
+
+**Left-out combinations** (`ita_policy/held_out.json`): 1 of 4 "in", 2 of 10 "on", 27 "next to". Every object and task still occurs in training.
+
+**Runs 2A and 2B:** 22.6 M, DINOv2-base, 60,000 steps, dropout 0.1, as run 1. 2A = regression, 2B = mixture with 5 answers. New for both:
+pictures are shifted (up to 6%) and zoomed (up to 10%) together with the lens numbers; the best version is chosen on 350 demos from rooms
+and objects that are never trained; versions are kept every 10,000 steps.
+
+**Both are trained in one program**, because the pictures and the frozen encoder are then needed only once: 1.95 steps per second for both,
+2.25 for one alone. Each has its own weights, optimizer, average and random numbers. With exactly repeatable GPU arithmetic, 100 steps of the
+full-size models give bit for bit the same weights alone and together. (Normal GPU arithmetic is not repeatable: the same model trained alone
+twice already differs by 0.0004 after 100 steps, alone and together differ by the same amount.)
+
+**After a crash** training starts again by itself and continues with the same batches and random numbers. At most 1,000 steps are done again.
+
+**New test:** 4 groups of 400 tasks, each judged in phases (right object, lifted, right place, finished).
+
+| Group | Rooms and object models | Combinations |
+|---|---|---|
+| A | known | known |
+| B | new | known |
+| C | known | new |
+| D | new | new |
+
+The seeds for choosing a version (from 50,000) are not those of the test (from 10,000). Intervals are also computed by drawing whole rooms,
+because the new rooms are only 16 to 20.
+
+### 2A and 2B: start of the training (23 Dec 2026, 04:00 UTC)
+
+- New demos: 3,000 with a late mistake (72.6 min, 3,000 of 4,728 seeds, 0 with a problem, 40 of 40 replays exact) and 350 check demos from new rooms (0 with a problem, 10 of 10 replays exact).
+- Packed for training: 26,153 of the 33,000 demos (57 GB). Left out: 1,325 that let go of a good grasp, the rest use one of the 30 left-out combinations. 25,613 are used to learn (1.55 million examples), 540 to check in known rooms, 288 to check in new rooms.
+- Recovery test: the program was killed (`kill -9`) at 04:10:35 UTC, after the save at step 1,000. It started again by itself at 04:11:35 and both models went on from step 1,000.
+- Speed 1.97 steps/s for both together.
+
+| Step 2,000 | Movement error, known rooms | Movement error, new rooms | Grip right, new rooms | Object found within, new rooms |
+|---|---|---|---|---|
+| Regression | 0.0493 | 0.0504 | 91.0 % | 6.3 cm |
+| Mixture | 0.0487 | 0.0503 | 91.0 % | 6.2 cm |
+
+### Model 1 in the big test (groups A and B, 800 tasks)
+
+| | A: known rooms and objects | B: new rooms and objects | Together |
+|---|---|---|---|
+| Right object | 364/400 | 371/400 | 92 % |
+| Lifted | 289/400 | 310/400 | 75 % |
+| Right place, if lifted | 179/196 | 185/203 | 91 % |
+| **Finished** | **65.0 %** (60.2-69.5) | **71.5 %** (66.9-75.7) | **68.3 %** (546/800) |
+
+- Tasks (A+B): in 145/198, on 132/181, pick 176/254, next to 93/167.
+- Objects (A+B): egg 100/124, pepper shaker 31/39, apple 89/114, tomato 74/97, bowl 38/52, mug 47/72, cup 30/47, salt shaker 14/23, potato 74/127, soap bottle 40/69, sponge 9/36.
+- Sponge, salt and pepper shaker only exist in group A. Without them A is 206/302 = 68.2 %.
+- Long objects: turn of 60 degrees or more 33/80, smaller turn 90/151.
+- The earlier 70.3 % came from 350 tasks. The corrected "leaning" rule did not lift the result above 70 %, as I had expected.
+
+**Two more mistakes in the scoring of "next to"**, found because some successes had no lifted object:
+
+1. In 8 of the 800 tasks the robot moved the *other* object (the cup to the mug instead of the mug to the cup) and it counted as a success.
+   In all 8 the target had moved 0.0 cm. Now the target must have moved more than the destination.
+2. A round destination (egg, apple, potato, tomato) that had rolled counted as "fallen over". Now only objects that can stand are checked. At least 2 failures were unfair.
+
+Changed before 2A and 2B were tested. Checked: 30 of 30 demos still succeed when replayed; the 8 wrong successes are now all failures.
+Model 1's "next to" tasks are repeated with the new rule after the big test. The same task can end differently when repeated
+(7 of 17 filmed failures ended as a success), so single tasks say little, only the sums do.
+
+### 2A and 2B: end of the training and choice of the version
+
+Training ended on 23 Dec 2026 at 12:54 UTC (60,000 steps, 8.9 h for both together, one planned stop, no real crash).
+"Best" is the version with the lowest movement error on the check demos from new rooms. 200 driving tasks, new rooms and objects,
+known combinations, seeds from 50,000 (not used in the big test):
+
+| | Version | Movement error, new rooms | Driving success |
+|---|---|---|---|
+| 2A regression | best, step 28,000 | 0.0327 | **76.5 %** (70.2-81.8) |
+| 2A regression | last, step 60,000 | 0.0331 | 63.0 % (56.1-69.4) |
+| 2B mixture | best, step 38,000 | 0.0336 | **75.0 %** (68.6-80.5) |
+| 2B mixture | last, step 60,000 | 0.0340 | 66.5 % (59.7-72.7) |
+
+- Same tasks: 2A best solves 40 that the last version does not, the last version 13 that the best does not. 2B: 35 against 18.
+- **Longer training makes the driving clearly worse, although the movement error hardly changes.** The movement error is not enough to choose
+  a version; versions must be driven. Not tested yet: steps 10,000, 20,000, 30,000.
+- 2A best against 2B best: 26 tasks only solved by 2A, 23 only by 2B, so no difference here. Big hand turns 10/21 and 11/21.
+- The big test runs with the best versions, three tests at a time (same tasks and seeds as planned).
+
+### 2A and 2B: result of the big test (23 Dec 2026, 400 tasks per group)
+
+| Group | Model 1 | 2A regression | 2B mixture | Goal |
+|---|---|---|---|---|
+| A: known rooms and objects | 62.7 % (57.9-67.3) | 65.5 % (60.7-70.0) | **73.8 %** (69.2-77.8) | 85 %, **missed** |
+| B: new rooms and objects | 71.8 % (67.1-75.9) | 73.5 % (69.0-77.6) | **82.8 %** (78.7-86.1) | 70 %, reached |
+| C: hidden combinations, known rooms | - | 72.0 % (67.4-76.2) | **76.8 %** (72.4-80.6) | 70 %, reached |
+| D: hidden combinations, new rooms and objects | - | 73.5 % (69.0-77.6) | **78.5 %** (74.2-82.2) | 70 %, reached |
+| All | 67.3 % (538/800) | 71.1 % (1138/1600) | **77.9 %** (1247/1600) | |
+
+- Model 1 is shown with its "next to" tasks repeated under the corrected rule (A 42/91 instead of 51/91, B 43/76 instead of 42/76). Before: 65.0 % and 71.5 %.
+- Same tasks, solved by only one of two models: A 2A 25, 2B 58; B 29, 66; C 39, 58; D 41, 61. Model 1 against 2B: A 29, 73; B 35, 79.
+- **Decision: mixture.** Known and hidden combinations are equal for 2B (78.2 % and 77.6 %).
+- **Limit of C and D:** two thirds of these tasks are only 3 combinations (tomato in bowl, apple and cup on plate): 84.1 % (451/536).
+  The 27 hidden "next to" combinations alone: 64.4 % (170/264), so below 70 %. Known "next to" combinations: 67.1 % (112/167).
+- Sponge 4/36 (only exists in group A). Group A without sponge: 79.9 %.
+
+**Where the 353 failures of 2B happen**
+
+| | A | B | C | D | All |
+|---|---|---|---|---|---|
+| Hand first closed at something else (or never closed), nothing wrong lifted | 50 | 31 | 42 | 37 | 160 (45 %) |
+| Wrong object lifted | 10 | 8 | 18 | 25 | 61 (17 %) |
+| Hand closed at the right object, not lifted | 32 | 14 | 8 | 10 | 64 (18 %) |
+| Lifted, not placed | 12 | 13 | 19 | 7 | 51 (14 %) |
+| At the place, not finished | 1 | 3 | 6 | 7 | 17 (5 %) |
+
+| Objects in the scene | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| Success of 2B | 87.0 % (60/69) | 84.9 % (489/576) | 75.7 % (384/507) | 71.4 % (230/322) | 66.7 % (84/126) |
+
+More objects in the scene go together with fewer successes. The cause is not known yet: the failures have not been filmed.
+
+### The version 2 dashboard gives the same results as the test (23 Dec 2026)
+
+`run_app_v2.bat` runs the 2B model (step 38,000) on the laptop (RTX 3050, WSL). The first tasks of the big test were repeated with the
+dashboard's own code. All 110 scenes were identical to those on the server.
+
+| Group | Tasks | Server | Dashboard | Same outcome |
+|---|---|---|---|---|
+| A | 40 | 31 | 30 | 37 |
+| B | 40 | 34 | 35 | 35 |
+| D | 30 | 25 | 22 | 25 |
+| Together | 110 | 90 | 87 | 97 |
+
+**What the 23 failures were:** 12 times the robot never closed its hand in 20 seconds, 4 times it lifted another object, 1 time it could not
+lift the right one, 6 times it lost it or did not bring it to the place. So the large group "first closed at something else (or never closed)"
+of the big test may be mostly hands that never close, not wrong objects. Few tasks, so check this with films.
+
+`docs/instructions_v2.csv`: 449 instructions (146 combinations), 359 trained and 90 never trained. Checked against the 25,613 training demos:
+every one of the 359 occurs at least 8 times, none of the 90 occurs.

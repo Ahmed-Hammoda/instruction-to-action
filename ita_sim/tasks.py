@@ -14,6 +14,8 @@ PLACE = {
 }
 LIFT = 0.08                    # metres
 NEXT_TO = 0.10                 # largest gap that still counts as "next to"
+ROUND = {"apple", "egg", "potato", "tomato"}   # may roll a little: for them "fallen over" means nothing
+LEAN = 0.04                    # heights come from a box around the object; when it leans, the box reaches lower than the object
 
 
 @dataclass
@@ -24,9 +26,11 @@ class Task:
     relation: str              # "", "on", "in", "next to"
     command: str
     start_z: float = 0.0
+    start_xy: tuple = ()       # where target and destination stood at the start
 
     def begin(self, scene: Scene):
         self.start_z = scene.z_range(self.target)[0]
+        self.start_xy = tuple(scene.centre(p)[:2].copy() for p in (self.target, self.dest) if p)
 
     def done(self, scene: Scene) -> bool:
         a, b = self.target, self.dest
@@ -34,15 +38,18 @@ class Task:
             return scene.z_range(a)[0] > self.start_z + LIFT and scene.touching(a)
         if scene.touching(a) or np.linalg.norm(scene.d.cvel[a.body][3:]) > 0.05:
             return False                                             # still held or still moving
-        if scene.tilt(b) > 20:
+        if scene.tilt(b) > 20 and b.item.word not in ROUND:
             return False
         gap = np.linalg.norm(scene.centre(a)[:2] - scene.centre(b)[:2])
         low, (b_low, b_high) = scene.z_range(a)[0], scene.z_range(b)
         if self.relation == "next to":
-            return bool(gap < a.radius + b.radius + NEXT_TO and abs(low - scene.spot.height) < 0.025)
+            moved, other = (np.linalg.norm(scene.centre(p)[:2] - xy) for p, xy in zip((a, b), self.start_xy))
+            if moved <= other:
+                return False                                         # it brought the other object to this one
+            return bool(gap < a.radius + b.radius + NEXT_TO and -LEAN < low - scene.spot.height < 0.025)
         half = b.size[:2].min() / 2
         height_ok = low < (b_high - 0.01 if self.relation == "in" else b_high + 0.03)
-        return bool(gap < 0.75 * half and low > b_low - 0.01 and height_ok and scene.touching(a, b))
+        return bool(gap < 0.75 * half and low > b_low - LEAN and height_ok and scene.touching(a, b))
 
 
 def sample_words(rng, skill: str, available: set[str], can_pick: set[str]) -> tuple[str, str | None, str]:

@@ -42,6 +42,49 @@ def test_tasks_make_sense():
         assert a in text and b in text
 
 
+def test_next_to_counts_only_when_the_right_object_was_moved():
+    from types import SimpleNamespace as N
+
+    class Scene:                                                     # two objects on a flat table, no physics
+        spot, d = N(height=0.0), N(cvel=np.zeros((2, 6)))
+        fallen = 0.0
+
+        def __init__(self):
+            self.at = {0: np.array([0.0, 0.0, 0.05]), 1: np.array([0.5, 0.0, 0.05])}
+
+        def centre(self, p):
+            return self.at[p.body]
+
+        def z_range(self, p):
+            return self.at[p.body][2] - 0.05, self.at[p.body][2] + 0.05
+
+        def touching(self, a, b=None):
+            return False
+
+        def tilt(self, p):
+            return self.fallen
+
+    def task(dest="cup"):
+        scene = Scene()
+        a, b = (N(body=i, radius=0.04, item=N(word=w)) for i, w in enumerate(("mug", dest)))
+        t = tasks.Task("place", a, b, "next to", "")
+        t.begin(scene)
+        return t, scene
+
+    t, scene = task()
+    assert not t.done(scene)
+    scene.at[1] = np.array([0.12, 0.0, 0.05])                        # the cup was brought to the mug
+    assert not t.done(scene)
+    t, scene = task()
+    scene.at[0] = np.array([0.38, 0.0, 0.05])                        # the mug was brought to the cup
+    assert t.done(scene)
+    scene.fallen = 80.0                                              # a cup that has fallen over is a failure
+    assert not t.done(scene)
+    t, scene = task("egg")                                           # an egg that has rolled is not
+    scene.at[0], scene.fallen = np.array([0.38, 0.0, 0.05]), 80.0
+    assert t.done(scene)
+
+
 @needs_assets
 def test_objects_do_not_cross_splits():
     train = {i.path for i in assets.items(split="train")}
@@ -115,7 +158,7 @@ def test_training_mix_is_even():
 @needs_assets
 def test_teacher_misses_and_tries_again():
     env, good = HouseEnv(EnvConfig(rooms=(ROOMS[0],), images=False)), 0
-    for seed in range(8):
+    for seed in range(16):                                         # a miss that holds the object by chance is thrown away
         env.reset(seed, room=ROOMS[0])
         teacher, learn, closed = Expert(env, miss=1.0, rng=np.random.default_rng(seed)), [], []
         if teacher.run(lambda o, a, x: (learn.append(teacher.learn), closed.append(a[6] > 0)))["success"]:
@@ -126,6 +169,23 @@ def test_teacher_misses_and_tries_again():
             assert closed[~learn][-5:].all() and not closed[~learn][0]       # not learned: going wrong and closing
             assert not closed[np.flatnonzero(~learn)[-1] + 1]                # learned: open again
     assert good >= 5
+    env.close()
+
+
+@needs_assets
+def test_teacher_notices_a_mistake_late():
+    env, good, kinds = HouseEnv(EnvConfig(rooms=(ROOMS[0],), images=False)), 0, set()
+    for seed in range(14):
+        env.reset(seed, room=ROOMS[0])
+        teacher, learn, closed = Expert(env, late=1.0, rng=np.random.default_rng(seed)), [], []
+        if teacher.run(lambda o, a, x: (learn.append(teacher.learn), closed.append(a[6] > 0)))["success"]:
+            good += 1
+            kinds.add(teacher.late)
+            learn, closed = np.array(learn), np.array(closed)
+            back = np.flatnonzero(~learn)[-1] + 1
+            assert not closed[back] and closed[back:].any() and learn[-1]    # open, go back, take it again
+            assert (np.diff(closed.astype(int)) == 1).sum() == 2
+    assert good >= 6 and kinds == {"empty", "drop"}
     env.close()
 
 

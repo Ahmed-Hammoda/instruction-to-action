@@ -6,6 +6,7 @@ from ita_sim.robot import MAX_MOVE, MAX_TURN, rotvec
 from ita_sim.tasks import LIFT
 
 UP = np.array([0, 0, 1.0])
+HELD = (0.05, 0.9)                    # finger positions (0 open, 1 closed) with something between the fingers
 
 
 class Stuck(RuntimeError):
@@ -13,12 +14,15 @@ class Stuck(RuntimeError):
 
 
 class Expert:
-    """miss: chance to grasp wrongly on purpose first, then notice it and try again."""
+    """miss: chance to grasp wrongly on purpose first, then notice it and try again.
+    late: chance to notice a mistake only later: the hand goes on empty, or loses the object on the way.
+    """
 
-    def __init__(self, env: HouseEnv, speed: float = 1.0, miss: float = 0.0, rng=None):
+    def __init__(self, env: HouseEnv, speed: float = 1.0, miss: float = 0.0, rng=None, late: float = 0.0):
         self.env, self.speed = env, speed
         self.rng = rng if rng is not None else np.random.default_rng()
         self.miss = bool(self.rng.random() < miss)
+        self.late = str(self.rng.choice(["empty", "drop"])) if late and self.rng.random() < late else ""
         self.free = False             # True while the hand moves with nothing close to it
         self.learn = True             # False while it does something wrong on purpose
 
@@ -96,6 +100,12 @@ class Expert:
         over[2] = max(grasp[2] + 0.10, max(self.env.scene.z_range(p)[1] for p in self.env.scene.placed) + 0.03)
         return over
 
+    def _check_empty(self, p):
+        """A miss that holds the object after all must not be used: it would teach to let go of a good grasp."""
+        grip = self.env.arm.state().grip                           # about 0 when the fingers stand on the object
+        if self.env.scene.touching(p) and HELD[0] < grip < HELD[1]:
+            raise Stuck("wanted to miss but holds it")
+
     def _miss(self, p):
         """Close the fingers beside or above the object, or in the middle of a mug; then open and go up again.
 
@@ -121,6 +131,7 @@ class Expert:
         except Stuck:                                              # the fingers stand on the object: also a miss
             pass
         yield from self._wait(True, int(rng.integers(5, 9)))
+        self._check_empty(p)
         self.learn = True
         d = s.to_base(s.centre(p)) - self.env.arm.state().pos
         if s.touching(p) and np.linalg.norm(d[:2]) < 0.02 and way != "middle":
@@ -132,6 +143,89 @@ class Expert:
         if s.tilt(p) > 15:
             raise Stuck("the object fell over")
 
+    def _back(self, p):
+        """From a mistake to the point above the object, with open fingers. This part is meant to be learned."""
+        s = self.env.scene
+        self.learn = True
+        rot = self.env.ctrl.rot.copy()
+        yield from self._wait(False, 2)
+        hand = s.spot.base + s.R_base @ self.env.ctrl.pos
+        hand[2] = max(hand[2], self._above(self._grasp(p)[0])[2])
+        yield from self._go(s.to_base(hand), rot, False, speed=0.8)
+        if s.tilt(p) > 15:
+            raise Stuck("the object fell over")
+
+    def _late_empty(self, p):
+        """Closes the fingers beside the object and goes on as if it held it: up, to the destination, down, open, up.
+        It notices the mistake after one of these steps."""
+        s, t, rng = self.env.scene, self.env.task, self.rng
+        grasp, yaw = self._grasp(p)
+        rot, wrong = self.env.kin.top_down(yaw), grasp.copy()
+        if rng.random() < 0.6:
+            a = rng.uniform(-np.pi, np.pi)
+            wrong[:2] += rng.uniform(0.03, 0.06) * np.array([np.cos(a), np.sin(a)])
+        else:
+            wrong[2] = s.z_range(p)[1] + rng.uniform(0.005, 0.04)
+        self.learn = False
+        try:
+            yield from self._go(s.to_base(wrong), rot, False, speed=0.6)
+        except Stuck:
+            pass
+        yield from self._wait(True, 5)
+        self._check_empty(p)
+        up = wrong.copy()
+        up[2] = self._above(grasp)[2] + rng.uniform(0, 0.06)
+        yield from self._go(s.to_base(up), rot, True, speed=0.7)
+        if s.touching(p):
+            raise Stuck("wanted to miss but holds it")
+        stage = int(rng.integers(0, 4)) if t.dest else 0            # how far it gets before it notices
+        if stage:
+            xy, bottom = self._drop_point()
+            yield from self._go(s.to_base(np.array([*xy, up[2]])), rot, True, speed=0.8)
+        if stage > 1:
+            low = max(bottom + 0.04, s.z_range(t.dest)[1] + 0.03 if t.relation != "next to" else 0)
+            yield from self._go(s.to_base(np.array([*xy, low])), rot, True, speed=0.5)
+            yield from self._wait(False, 5)
+        if stage > 2:
+            yield from self._go(s.to_base(np.array([*xy, low + 0.12])), rot, False, speed=0.8)
+            yield from self._wait(False, int(rng.integers(1, 5)))
+        yield from self._back(p)
+
+    def _late_drop(self, p):
+        """Holds the object correctly, but loses it on the way or puts it down at a wrong place."""
+        s, t, rng = self.env.scene, self.env.task, self.rng
+        grasp, yaw = self._grasp(p)
+        rot = self.env.kin.top_down(yaw)
+        yield from self._go(s.to_base(grasp), rot, False, speed=0.6)
+        yield from self._wait(True, 5)
+        up = grasp + rng.uniform(0.02, 0.05) * UP
+        if t.dest:                                                 # to a free point of the table that is not the goal
+            cells, free = s.spot.cells, s.spot.margin > p.radius + 0.03
+            for o in s.placed:
+                gap = 0.05 if o is not t.dest else (0.14 if t.relation == "next to" else 0.05)
+                if o is not p:
+                    free &= np.linalg.norm(cells - s.centre(o)[:2], axis=1) > p.radius + o.radius + gap
+            far = np.linalg.norm(cells - grasp[:2], axis=1)
+            free &= (far > 0.05) & (far < 0.45)
+            if not free.any():
+                raise Stuck("no free point to drop it")
+            xy = cells[rng.choice(np.flatnonzero(free))]
+            hang = grasp[2] - s.z_range(p)[0]
+            up[2] = max(grasp[2] + 0.08, max(s.z_range(o)[1] for o in s.placed if o is not p) + hang + 0.04)
+        yield from self._go(s.to_base(up), rot, True, speed=0.7)
+        if not s.touching(p):
+            raise Stuck("object slipped")
+        self.learn = False
+        if t.dest:
+            yield from self._go(s.to_base(np.array([*xy, up[2]])), rot, True, speed=0.8)
+            yield from self._go(s.to_base(np.array([*xy, s.spot.height + hang + rng.uniform(0.005, 0.03)])), rot, True, speed=0.6)
+        yield from self._wait(False, 5)
+        if rng.random() < 0.5:                                     # it has already left when it notices
+            hand = s.spot.base + s.R_base @ self.env.ctrl.pos
+            yield from self._go(s.to_base(hand + 0.12 * UP), rot, False, speed=0.8)
+            yield from self._wait(False, int(rng.integers(1, 5)))
+        yield from self._back(p)
+
     # ---- the whole task
     def actions(self):
         env, s, t = self.env, self.env.scene, self.env.task
@@ -141,8 +235,8 @@ class Expert:
         self.free = True
         yield from self._go(base(self._above(grasp)), rot, False)
         self.free = False
-        if self.miss:
-            yield from self._miss(t.target)
+        if self.miss or self.late:
+            yield from {"": self._miss, "empty": self._late_empty, "drop": self._late_drop}[self.late](t.target)
             grasp, yaw = self._grasp(t.target)
             rot = env.kin.top_down(yaw)
             self.free = True

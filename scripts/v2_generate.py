@@ -5,7 +5,7 @@
 
 Run the first line again to continue after a stop, or with a higher --demos to add more. It ends by itself when
 the disk is nearly full. To end it early, press Ctrl+C or make a file called STOP in the output folder.
-Only training rooms and training objects are used.
+Only training rooms and training objects are used, except with --split val.
 """
 import argparse
 import collections
@@ -25,13 +25,13 @@ from ita_sim.record import check_demo, folder, make_demo, replay_demo  # noqa: E
 _env = None
 
 
-def work(seed, root, push, miss):
+def work(seed, root, push, miss, split, late):
     global _env
     if _env is None:
-        _env = HouseEnv(EnvConfig(split="train"))
+        _env = HouseEnv(EnvConfig(split=split))
     t = time.time()
     try:
-        row = make_demo(_env, seed, root, push, miss)
+        row = make_demo(_env, seed, root, push, miss, late)
     except Exception as e:                       # one bad seed must not end a run of days
         row = dict(seed=seed, saved=False, why=f"error {type(e).__name__}: {e}"[:200])
     return dict(row, sec=round(time.time() - t, 1))
@@ -56,7 +56,8 @@ def report(rows):
         return
     print(f"size {sum(r['kb'] for r in good) / 1024:.0f} MB, {sum(r['kb'] for r in good) / len(good):.0f} KB each, "
           f"{sum(r['steps'] for r in good) / len(good):.0f} steps each, "
-          f"{sum(r['pushes'] > 0 for r in good)} with a push, {sum(r.get('miss', False) for r in good)} with a second try")
+          f"{sum(r['pushes'] > 0 for r in good)} with a push, {sum(r.get('miss', False) for r in good)} with a second try, "
+          f"{sum(bool(r.get('late')) for r in good)} with a late one")
     for k, f in (("task", lambda r: r["relation"] or "pick"), ("object", lambda r: r["target"].rsplit("_", 1)[0]),
                  ("room", lambda r: r["room"])):
         c = collections.Counter(f(r) for r in good)
@@ -86,7 +87,7 @@ def generate(a, root):
                 pool = ProcessPoolExecutor(a.workers, mp_context=mp.get_context("spawn"), max_tasks_per_child=50)
             while not stop and saved + len(running) < a.demos and len(running) < 2 * a.workers:
                 if seed not in rows:
-                    running[pool.submit(work, seed, str(root), a.push, a.miss)] = seed
+                    running[pool.submit(work, seed, str(root), a.push, a.miss, a.split, a.late)] = seed
                 seed += 1
             if not running:
                 break
@@ -135,7 +136,7 @@ def check(a, root):
     on_disk = {int(p.name) for p in root.glob("[0-9]*/*") if p.name.isdigit()}
     print("folders without a line in the list:", len(on_disk - {r["seed"] for r in good}))
     if a.replay and good:
-        env = HouseEnv(EnvConfig(split="train", images=False))
+        env = HouseEnv(EnvConfig(split=a.split, images=False))
         step = max(1, len(good) // a.replay)
         res = [(r["seed"], *replay_demo(env, folder(root, r["seed"]))) for r in good[::step][:a.replay]]
         print(f"replayed {len(res)}, success {sum(ok for _, ok, _ in res)}, "
@@ -152,6 +153,9 @@ if __name__ == "__main__":
     p.add_argument("--first-seed", type=int, default=100_000, help="seeds below this are for tests")
     p.add_argument("--push", type=float, default=0.4, help="share of demos in which the hand is pushed off its path")
     p.add_argument("--miss", type=float, default=0.33, help="share of tries in which it first misses the object on purpose")
+    p.add_argument("--late", type=float, default=0, help="share of tries that notice a mistake only later: empty hand or lost object")
+    p.add_argument("--split", default="train", choices=("train", "val"),
+                   help="val: rooms and objects that are never trained, only to check a training")
     p.add_argument("--keep-free", type=float, default=5, help="end when the disk has fewer GB free than this")
     p.add_argument("--every", type=int, default=20)
     p.add_argument("--check", action="store_true", help="test the saved demos instead of making new ones")

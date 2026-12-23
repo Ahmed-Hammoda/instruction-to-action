@@ -55,7 +55,8 @@ def _write_video(path, frames, fps):
                     ffmpeg_log_level="error", output_params=["-crf", "20", "-g", "10", "-threads", "1"], quality=None)
 
 
-def make_demo(env: HouseEnv, seed: int, root, push_chance: float = 0.4, miss_chance: float = 0.0) -> dict:
+def make_demo(env: HouseEnv, seed: int, root, push_chance: float = 0.4, miss_chance: float = 0.0,
+              late_chance: float = 0.0) -> dict:
     """Play one seed and save it if it is clean. Returns one line for the list of all seeds."""
     rng = np.random.default_rng([seed, 1])                   # apart from the scene's own random numbers
     words = tasks.balanced_words(rng, env.words, env.can_pick)
@@ -67,7 +68,7 @@ def make_demo(env: HouseEnv, seed: int, root, push_chance: float = 0.4, miss_cha
     except SceneError:
         return dict(row, why="no scene")
     s, t, push, log = env.scene, env.task, Push(rng, push_chance), []
-    expert = Expert(env, speed, miss_chance, np.random.default_rng([seed, 2]))
+    expert = Expert(env, speed, miss_chance, np.random.default_rng([seed, 2]), late_chance)
 
     def on_step(obs, action, executed):
         i = s.m.camera(WRIST_CAM).id
@@ -80,7 +81,8 @@ def make_demo(env: HouseEnv, seed: int, root, push_chance: float = 0.4, miss_cha
 
     r = expert.run(on_step, push)
     row.update(command=t.command, skill=t.skill, relation=t.relation, target=t.target.item.name,
-               dest=t.dest.item.name if t.dest else "", steps=len(log), pushes=push.count, miss=expert.miss, hits=int(r["hits"]))
+               dest=t.dest.item.name if t.dest else "", steps=len(log), pushes=push.count, miss=expert.miss,
+               late=expert.late, hits=int(r["hits"]))
     if not r["success"] or r["hits"]:
         return dict(row, why=r["why"] or "touched " + "/".join(sorted({h.split("_")[0] for h in env.hits})))
 

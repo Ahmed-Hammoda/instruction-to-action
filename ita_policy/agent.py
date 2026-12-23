@@ -26,11 +26,15 @@ class Agent:
         self.amp = torch.autocast("cuda", torch.bfloat16, enabled=str(device).startswith("cuda"))
 
     def prepare(self, b, change=None):
-        """b: a batch as made by data.Demos. change: optional function that varies the pictures (training only)."""
+        """b: a batch as made by data.Demos. change: optional function that varies the pictures and
+        the lens numbers K that belong to them (training only)."""
         b = {k: v.to(self.device, non_blocking=True) if torch.is_tensor(v) else v for k, v in b.items()}
         pictures = torch.cat([b["scene"], b["wrist"]])
+        if change is not None:
+            pictures, K = change(pictures, torch.cat([b["scene_K"], b["wrist_K"]]))
+            b["scene_K"], b["wrist_K"] = K.chunk(2)
         with torch.no_grad(), self.amp:
-            seen = self.eyes(pictures if change is None else change(pictures))
+            seen = self.eyes(pictures)
         scene, wrist = seen.float().chunk(2)
         words, keep = self.reader(b["command"])
         o = dict(scene=scene, wrist=wrist, words=words, keep=keep,

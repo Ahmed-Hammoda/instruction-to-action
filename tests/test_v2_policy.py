@@ -1,4 +1,6 @@
 """Tests of the v2 policy. They need no downloads: the encoders are replaced by random vectors."""
+from contextlib import nullcontext
+
 import numpy as np
 import pytest
 
@@ -6,8 +8,11 @@ torch = pytest.importorskip("torch")
 
 from ita_policy import SIZES, Policy, PolicyConfig  # noqa: E402
 from ita_policy.agent import part_to_do  # noqa: E402
-from ita_policy.data import long_waits, valid_steps  # noqa: E402
+from ita_policy.change import shift_and_zoom  # noqa: E402
+from ita_policy.data import Order, long_waits, valid_steps  # noqa: E402
 from ita_policy.encoders import TEXT_WIDTH, VISION_WIDTH  # noqa: E402
+from ita_policy.held_out import HELD_OUT, choose_words  # noqa: E402
+from ita_policy.learner import Learner  # noqa: E402
 from ita_policy.model import point_rays  # noqa: E402
 
 SMALL = dict(width=96, heads=4, enc_layers=2, dec_layers=2, dropout=0.0)
@@ -112,3 +117,83 @@ def test_a_plan_that_starts_with_waiting_is_done_completely():
     assert len(part_to_do(plan)) == 8
     plan[:, 2] = 0.6
     assert len(part_to_do(plan)) == 8
+
+
+class Settings:
+    steps, lr, decay, ema, seed = 40, 1e-3, 0.05, 0.999, 0
+
+
+def train(folder, heads, steps, start=0):
+    """Learners trained side by side on the same batches."""
+    scale = torch.zeros(7), torch.ones(7)
+    ls = [Learner(PolicyConfig(**{**SMALL, "dropout": 0.1}, head=h), folder / h, scale, Settings, "cpu") for h in heads]
+    for step in range(start, steps):
+        g = torch.Generator().manual_seed(step)
+        o, *_ = fake()
+        o = {k: v + 0.1 * torch.randn(v.shape, generator=g) if v.is_floating_point() else v for k, v in o.items()}
+        b = dict(actions=torch.rand(4, 16, 7, generator=g) * 2 - 1, valid=torch.ones(4, 16, dtype=torch.bool), points=torch.randn(4, 2, 3, generator=g))
+        for x in ls:
+            x.learn(o, b, nullcontext())
+    return ls
+
+
+def same(a, b):
+    pairs = [(a.net.state_dict(), b.net.state_dict()), (a.ema.state_dict(), b.ema.state_dict())]
+    return all(torch.equal(x[k], y[k]) for x, y in pairs for k in x)
+
+
+def test_side_by_side_gives_exactly_the_same_models_as_alone(tmp_path):
+    together = train(tmp_path / "both", ["regression", "mixture", "flow"], 12)
+    for x in together:
+        alone, = train(tmp_path / "alone", [x.net.c.head], 12)
+        assert same(x, alone)
+    memory = [{p.data_ptr() for n in (x.net, x.ema) for p in n.parameters()} for x in together]
+    assert not memory[0] & memory[1] and not memory[1] & memory[2]             # no weight is stored in common
+
+
+def test_a_stopped_training_goes_on_as_if_nothing_had_happened(tmp_path):
+    whole = train(tmp_path / "whole", ["regression", "mixture"], 12)
+    for x in train(tmp_path / "parts", ["regression", "mixture"], 7):
+        x.save()
+    again = train(tmp_path / "parts", ["regression", "mixture"], 12, start=7)
+    assert [x.step for x in again] == [12, 12] and all(same(x, y) for x, y in zip(whole, again))
+
+
+def test_a_damaged_save_is_replaced_by_the_one_before(tmp_path):
+    x, = train(tmp_path, ["regression"], 3)
+    x.save()
+    x.learn(fake()[0], dict(zip(("actions", "valid", "points"), fake()[1:])), nullcontext())
+    x.save()
+    (tmp_path / "regression" / "last.pt").write_bytes(b"half a file")
+    y, = train(tmp_path, ["regression"], 0)
+    assert y.step == 3
+
+
+def test_order_continues_where_it_stopped():
+    whole = list(Order(50, 8, 3, 0, 20))
+    assert whole[9:] == list(Order(50, 8, 3, 9, 20)) and len(whole) == 20
+    assert len({i for b in whole[:6] for i in b}) == 48 and whole[0] != whole[6]
+
+
+def test_shift_and_zoom_moves_the_lens_numbers_with_the_picture():
+    K = torch.tensor([[300.0, 0, 160], [0, 300, 120], [0, 0, 1]]).expand(32, 3, 3)
+    x = torch.zeros(32, 3, 240, 320)
+    x[:, :, 100:106, 200:206] = 255                                # a bright spot, seen in one fixed direction
+    ray = lambda K, u, v: torch.stack([(u - K[:, 0, 2]) / K[:, 0, 0], (v - K[:, 1, 2]) / K[:, 1, 1]], -1)  # noqa: E731
+    y, L = shift_and_zoom(x, K, torch.Generator().manual_seed(0), zoom=0.2, shift=0.1)
+    w = y[:, 0] / y[:, 0].sum((1, 2), keepdim=True)
+    u, v = (w.sum(1) * (torch.arange(320) + 0.5)).sum(1), (w.sum(2) * (torch.arange(240) + 0.5)).sum(1)
+    assert (u - 203).abs().max() > 15                              # it really moved
+    assert torch.allclose(ray(L, u, v), ray(K, torch.tensor(203.0), torch.tensor(103.0)), atol=2e-3)
+
+
+def test_left_out_combinations():
+    from ita_sim.assets import KINDS
+    assert len(set(HELD_OUT)) == 30 and {c[2] for c in HELD_OUT} == {"in", "on", "next to"}
+    assert all(a in KINDS and b in KINDS and a != b for a, b, _ in HELD_OUT)
+    rng, words = np.random.default_rng(0), set(KINDS)
+    can = words - {"plate"}
+    known = [choose_words(rng, words, can, "known") for _ in range(2000)]
+    assert not set(known) & set(HELD_OUT) and {k[2] for k in known} == {"", "in", "on", "next to"}
+    assert {k[0] for k in known if k[2]} == can                    # every object is still carried somewhere
+    assert {choose_words(rng, words, can, "new") for _ in range(2000)} == set(HELD_OUT)

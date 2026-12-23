@@ -3,12 +3,12 @@
     python scripts/v2_train.py --data ~/ita_data/packed --out outputs/v2_20m
     python scripts/v2_train.py --data ... --out ... --vision siglip2 --head flow --size 100m
 
-The same line continues a stopped run: everything is saved at every check. best.pt has the lowest error on demos
-kept out of training. These numbers only show whether learning works; the real test is success in the simulator.
+The same line continues a stopped run, with the same batches and random numbers as if it had never stopped. best.pt has
+the lowest error on demos kept out of training (from new rooms with --check-data). These numbers only show whether
+learning works; the real test is success in the simulator, also for the versions step_*.pt.
 """
 import argparse
 import json
-import math
 import sys
 import time
 from pathlib import Path
@@ -16,52 +16,43 @@ from pathlib import Path
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ita_policy import SIZES, Policy, PolicyConfig  # noqa: E402
+from ita_policy import SIZES, PolicyConfig  # noqa: E402
 from ita_policy.agent import Agent  # noqa: E402
-from ita_policy.data import Demos  # noqa: E402
+from ita_policy.change import change  # noqa: E402
+from ita_policy.data import Demos, Order  # noqa: E402
+from ita_policy.held_out import HELD_OUT  # noqa: E402
+from ita_policy.learner import Learner  # noqa: E402
 
 
-def change_pictures(x):
-    """Random brightness, contrast and colour strength for each picture."""
-    x = x.float()
-    b, c, s = (1 + (torch.rand(3, len(x), 1, 1, 1, device=x.device) - 0.5) * 0.5).unbind(0)
-    grey = x.mean(1, keepdim=True)
-    x = grey + (x - grey) * s
-    mid = x.mean((1, 2, 3), keepdim=True)
-    return ((mid + (x - mid) * c) * b).clamp(0, 255)
-
-
-@torch.no_grad()
-def check(agent, loader):
-    """Errors on the kept-out demos. The random numbers are fixed, so checks can be compared."""
-    net, total, n = agent.policy.eval(), {}, 0
-    state = torch.random.get_rng_state()
-    torch.manual_seed(0)
+def check(agent, learners, loader):
+    """Errors on demos kept out of training, for every learner. The random numbers are fixed, so checks can be compared."""
+    total, n = [{} for _ in learners], 0
     for batch in loader:
         o, b = agent.prepare(batch)
-        with agent.amp:
-            m = net.losses(o, b["actions"], b["valid"], b["points"])
-            a, found = net.act(o)
-        ok, err = b["valid"].float(), (a.float() - b["actions"]).abs()
-        real = b["points"].isfinite().all(-1)
-        m["action_error"] = (err[..., :6].mean(-1) * ok).sum() / ok.sum()
-        m["grip_right"] = (((a[..., 6] > 0) == (b["actions"][..., 6] > 0)) * ok).sum() / ok.sum()
-        m["object_cm"] = 100 * (found.float() - b["points"].nan_to_num()).norm(dim=-1)[real].mean()
-        for k, v in m.items():
-            total[k] = total.get(k, 0) + float(v) * len(ok)
+        ok, real = b["valid"].float(), b["points"].isfinite().all(-1)
+        for x, t in zip(learners, total):
+            with torch.random.fork_rng(), torch.no_grad(), agent.amp:
+                torch.manual_seed(n)
+                m = x.ema.losses(o, b["actions"], b["valid"], b["points"])
+                a, found = x.ema.act(o)
+            err = (a.float() - b["actions"]).abs()
+            m["action_error"] = (err[..., :6].mean(-1) * ok).sum() / ok.sum()
+            m["grip_right"] = (((a[..., 6] > 0) == (b["actions"][..., 6] > 0)) * ok).sum() / ok.sum()
+            m["object_cm"] = 100 * (found.float() - b["points"].nan_to_num()).norm(dim=-1)[real].mean()
+            for k, v in m.items():
+                t[k] = t.get(k, 0) + float(v) * len(ok)
         n += len(ok)
-    torch.random.set_rng_state(state)
-    net.train()
-    return {k: v / n for k, v in total.items()}
+    return [{k: round(v / n, 5) for k, v in t.items()} for t in total]
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--data", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--check-data", default="", help="packed demos of rooms and objects that are never trained; decides which version is best")
     p.add_argument("--size", default="20m", choices=SIZES)
     p.add_argument("--vision", default="dinov2", help="dinov2, dinov3, siglip2, or two: dinov2,siglip2")
-    p.add_argument("--head", default="regression", choices=("regression", "flow", "mixture"))
+    p.add_argument("--head", default="regression", help="regression, flow or mixture; several with a comma are trained side by side")
     p.add_argument("--steps", type=int, default=60_000)
     p.add_argument("--batch", type=int, default=256)
     p.add_argument("--lr", type=float, default=3e-4)
@@ -69,8 +60,12 @@ def main():
     p.add_argument("--ema", type=float, default=0.999)
     p.add_argument("--dropout", type=float, default=0.1)
     p.add_argument("--every", type=int, default=2000, help="steps between checks")
+    p.add_argument("--save", type=int, default=1000, help="steps between saves; after a stop at most this much is done again")
+    p.add_argument("--copy", type=int, default=10_000, help="steps between versions that are kept, for tests in the simulator")
+    p.add_argument("--stop-at", type=int, default=0, help="end at this step but plan for --steps (tests)")
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--part", default="train", choices=("train", "all"), help="all: also learn the check demos (tests only)")
+    p.add_argument("--leave-out", action="store_true", help="do not train the combinations of ita_policy/held_out.json")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--gpu-gb", type=float, default=0, help="never use more GPU memory than this (shared machines)")
     a = p.parse_args()
@@ -80,73 +75,45 @@ def main():
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     if a.gpu_gb and dev == "cuda":
         torch.cuda.set_per_process_memory_fraction(min(1.0, a.gpu_gb * 2**30 / torch.cuda.get_device_properties(0).total_memory))
-    out = Path(a.out).expanduser()
-    out.mkdir(parents=True, exist_ok=True)
-    train, val = Demos(Path(a.data).expanduser(), a.part), Demos(Path(a.data).expanduser(), "val")
-    net = Policy(PolicyConfig(**SIZES[a.size], vision=tuple(a.vision.split(",")), head=a.head, dropout=a.dropout))
-    for k, v in zip((net.a_mean, net.a_std), train.action_scale()):
-        k.copy_(v)
-    agent = Agent(net, dev)
-    ema = Policy(net.c).to(dev).requires_grad_(False)
-    ema.load_state_dict(net.state_dict())
-    big = [q for q in net.parameters() if q.dim() > 1]
-    opt = torch.optim.AdamW([dict(params=big, weight_decay=a.decay),
-                             dict(params=[q for q in net.parameters() if q.dim() < 2], weight_decay=0.0)], a.lr, (0.9, 0.95))
-    warm = min(1000, a.steps // 10 + 1)
-    plan = torch.optim.lr_scheduler.LambdaLR(
-        opt, lambda i: min(1, (i + 1) / warm) * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * min(1, i / a.steps)))))
-    step, best = 0, math.inf
-    if (out / "last.pt").exists():
-        s = torch.load(out / "last.pt", map_location=dev, weights_only=True)
-        assert s["ema"]["config"] == ema.state_for_file()["config"], "this folder holds a model with other settings"
-        net.load_state_dict(s["net"]), ema.load_state_dict(s["ema"]["weights"])
-        opt.load_state_dict(s["opt"]), plan.load_state_dict(s["plan"])
-        step, best = s["step"], s["best"]
-    print(f"{sum(q.numel() for q in net.parameters()) / 1e6:.1f} M parameters, {len(train.demos)} demos, {len(train)} "
-          f"examples, {len(val.demos)} demos to check, starting at step {step}", flush=True)
-    (out / "settings.json").write_text(json.dumps(vars(a), indent=1))
+    out, data, without = Path(a.out).expanduser(), Path(a.data).expanduser(), HELD_OUT if a.leave_out else ()
+    train, val = Demos(data, a.part, without=without), Demos(data, "val", without=without)
+    new = Demos(Path(a.check_data).expanduser(), "all", without=without) if a.check_data else None
+    scale, heads = train.action_scale(), a.head.split(",")
+    learners = [Learner(PolicyConfig(**SIZES[a.size], vision=tuple(a.vision.split(",")), head=h, dropout=a.dropout),
+                        out / h if len(heads) > 1 else out, scale, a, dev) for h in heads]
+    agent = Agent(learners[0].ema, dev)                                        # only its encoders are used here
+    for x in learners:
+        (x.out / "settings.json").write_text(json.dumps(dict(vars(a), head=x.net.c.head), indent=1))
+        print(f"{x.net.c.head}: {sum(q.numel() for q in x.net.parameters()) / 1e6:.1f} M parameters, starting at step {x.step}")
+    print(f"{len(train.demos)} demos, {len(train)} examples; to check: {len(val.demos)} demos from training rooms, "
+          f"{len(new.demos) if new else 0} from new rooms", flush=True)
 
-    def loader(data, shuffle):
-        return torch.utils.data.DataLoader(data, a.batch, shuffle=shuffle, num_workers=a.workers, drop_last=shuffle and len(data) > a.batch,
-                                           pin_memory=dev == "cuda", persistent_workers=a.workers > 0 and shuffle)
-    few = torch.utils.data.Subset(val, torch.randperm(len(val), generator=torch.Generator().manual_seed(0))[:4096].tolist())
-    batches, t0, sums, since = loader(train, True), time.time(), {}, 0
-    while step < a.steps:
-        for batch in batches:
-            o, b = agent.prepare(batch, change_pictures)
-            with agent.amp:
-                m = net.losses(o, b["actions"], b["valid"], b["points"])
-            opt.zero_grad(set_to_none=True)
-            m["loss"].backward()
-            torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
-            opt.step(), plan.step()
-            step, since = step + 1, since + 1
-            keep = min(a.ema, step / (step + 10))
-            with torch.no_grad():
-                torch._foreach_lerp_(list(ema.parameters()), list(net.parameters()), 1 - keep)
-            for k, v in m.items():
-                sums[k] = sums.get(k, 0) + v.detach()
-            if step % a.every == 0 or step == a.steps:
-                row = dict(step=step, **{f"train_{k}": round(float(v) / since, 5) for k, v in sums.items()})
-                row["per_sec"] = round(since / (time.time() - t0), 2)
-                agent.policy = ema
-                row.update({k: round(v, 5) for k, v in check(agent, loader(few, False)).items()} if len(val) else {})
-                agent.policy = net
-                with open(out / "log.jsonl", "a") as f:
-                    f.write(json.dumps(row) + "\n")
-                print(row, flush=True)
-                score = row.get("action_error", row["train_loss"])
-                files = dict(policy=ema.state_for_file(), step=step, result=row)
-                if score < best:
-                    best = score
-                    torch.save(files, out / "best.pt")
-                s = dict(net=net.state_dict(), ema=ema.state_for_file(), opt=opt.state_dict(), plan=plan.state_dict(),
-                         step=step, best=best)
-                torch.save(s, out / "last.tmp")
-                (out / "last.tmp").replace(out / "last.pt")                    # never half a file
-                t0, sums, since = time.time(), {}, 0
-            if step >= a.steps:
-                break
+    def some(d):
+        few = torch.randperm(len(d), generator=torch.Generator().manual_seed(0))[:4096].tolist()
+        return torch.utils.data.DataLoader(torch.utils.data.Subset(d, few), a.batch, num_workers=a.workers, pin_memory=dev == "cuda")
+    start, stop = min(x.step for x in learners), a.stop_at or a.steps
+    batches = torch.utils.data.DataLoader(train, batch_sampler=Order(len(train), a.batch, a.seed, start, stop), num_workers=a.workers,
+                                          pin_memory=dev == "cuda", generator=torch.Generator().manual_seed(a.seed))
+    t0, since, dice = time.time(), start, torch.Generator(dev)
+    for step, batch in enumerate(batches, start + 1):
+        dice.manual_seed(1_000_003 * a.seed + step)                            # the same changes after a stop
+        o, b = agent.prepare(batch, lambda x, K: change(x, K, dice))
+        for x in learners:
+            if x.step < step:                                                  # after a stop one can be ahead of the other
+                x.learn(o, b, agent.amp)
+        if step % a.every == 0 or step == a.steps:
+            speed = round((step - since) / (time.time() - t0), 2)
+            old = check(agent, learners, some(val)) if len(val) else [{}] * len(learners)
+            fresh = check(agent, learners, some(new)) if new else [{}] * len(learners)
+            for x, u, v in zip(learners, old, fresh):
+                row = dict(step=step, per_sec=speed, **{f"train_{k}": round(float(s) / x.since, 5) for k, s in x.sums.items()},
+                           **u, **{f"new_{k}": s for k, s in v.items()})
+                x.report(row, row.get("new_action_error", row.get("action_error", row["train_loss"])), step % a.copy == 0 or step == a.steps)
+                print(x.net.c.head, row, flush=True)
+            t0, since = time.time(), step
+        if step % a.save == 0 or step in (a.steps, stop):
+            for x in learners:
+                x.save()
 
 
 if __name__ == "__main__":

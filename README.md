@@ -164,6 +164,11 @@ Windows Python; the robot program `scripts/app_robot.py` starts in WSL), or run 
 room, click a command or type your own; a new combination such as *"put the wine bottle on the plate"* runs as two
 skills with the camera helper, and the chat explains each step.
 
+**Version 2 dashboard** (in development, branch `v2`): on Windows double-click `run_app_v2.bat`. Choose one of 92 rooms
+(★ = the robot never trained there), type an instruction and watch the robot do it live, without any helper.
+[`docs/instructions_v2.csv`](docs/instructions_v2.csv) lists all 449 instructions and if the robot was trained on them.
+It needs the simulator files in WSL (`scripts/v2_fetch_assets.py`) and the model in `outputs/v2_mixture/best.pt`.
+
 **Reproducing the pipeline**
 
 ```bash
