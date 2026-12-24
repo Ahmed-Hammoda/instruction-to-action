@@ -259,6 +259,7 @@ class Robot:
         mujoco.mj_setState(s.m, s.d, self.start, mujoco.mjtState.mjSTATE_INTEGRATION)
         mujoco.mj_forward(s.m, s.d)
         env.ctrl, env.steps, env.held, env.hits, self.found = HandController(env.arm, env.kin), 0, 0, [], None
+        env.path = []
 
     # ------------------------------------------------------------------ jobs
     def do_draw(self):
@@ -471,8 +472,49 @@ class Robot:
             gone += 0.005
         return most
 
+    def stand(self):
+        """Draws a frame of aluminium profiles where the simulation has a plain pillar.
+
+        Only in the big picture: the two small ones must stay as they were when the model was trained.
+        """
+        import mujoco
+        import numpy as np
+
+        from ita_sim.robot import PREFIX
+        s, view = self.env.scene, self.renderer.scene
+        pillar = s.m.geom(PREFIX + "pedestal").id
+        for g in view.geoms[:view.ngeom]:
+            if g.objtype == mujoco.mjtObj.mjOBJ_GEOM and g.objid == pillar:
+                g.rgba[3] = 0
+        high, box, rod = s.spot.base[2] - s.spot.ground, mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_CYLINDER
+        metal, dark, black, green = (0.70, 0.72, 0.74), (0.17, 0.18, 0.20), (0.05, 0.05, 0.05), (0.2, 0.9, 0.4)
+        parts = [(box, (0.125, 0.105, 0.008), (0, 0, high - 0.008), metal),                       # plate under the arm
+                 (box, (0.088, 0.073, max(high / 2 - 0.045, 0.005)), (0, 0, high / 2), dark)]     # the closed body
+        for a in (-1, 1):
+            for b in (-1, 1):
+                parts += [(box, (0.015, 0.015, max(high / 2 - 0.023, 0.005)), (a * 0.095, b * 0.08, high / 2 + 0.007), metal),
+                          (rod, (0.006, 0.006, 0.013), (a * 0.095, b * 0.08, 0.018), black),      # feet
+                          (rod, (0.022, 0.022, 0.005), (a * 0.095, b * 0.08, 0.005), black),
+                          (rod, (0.007, 0.007, 0.004), (a * 0.108, b * 0.088, high + 0.002), black)]     # screws
+            for z in (0.045, high - 0.031):
+                parts += [(box, (0.080, 0.013, 0.015), (0, a * 0.08, z), metal), (box, (0.013, 0.065, 0.015), (a * 0.095, 0, z), metal)]
+            if high > 0.35:                                                                       # air slits on both sides
+                parts += [(box, (0.045, 0.001, 0.003), (0, a * 0.074, 0.12 + 0.016 * k), black) for k in range(6)]
+        parts.append((rod, (0.005, 0.005, 0.002), (0.05, 0.0745, high - 0.075), green))
+        for kind, size, at, colour in parts:
+            if view.ngeom >= view.maxgeom:
+                break
+            turn = s.R_base if colour != green else s.R_base @ np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0.0]])
+            where = np.array([*s.spot.base[:2], s.spot.ground]) + s.R_base @ np.array([at[0] - 0.035, at[1], at[2]])
+            g = view.geoms[view.ngeom]
+            mujoco.mjv_initGeom(g, kind, np.array(size, float), where, turn.ravel(), np.array([*colour, 1], np.float32))
+            g.category = mujoco.mjtCatBit.mjCAT_STATIC
+            g.specular, g.shininess, g.reflectance = (0.6, 0.5, 0.0) if colour == metal else (0.2, 0.2, 0.0)
+            view.ngeom += 1
+
     def draw(self):
         self.renderer.update_scene(self.env.scene.d, self.camera())
+        self.stand()
         image = self.renderer.render()
         if self.aim and self.found is not None:
             image = self.mark(image.copy())

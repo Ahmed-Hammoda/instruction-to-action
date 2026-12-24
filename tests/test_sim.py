@@ -142,7 +142,7 @@ def test_doing_nothing_does_not_succeed():
         while not done:
             obs, done, info = env.step([0, 0, 0, 0, 0, 0, -1])
         assert not info["success"] and info["hits"] == 0
-        assert set(obs) == {"command", "q", "hand_pos", "hand_rot", "grip"}      # nothing from the simulator's truth
+        assert set(obs) == {"command", "q", "hand_pos", "hand_rot", "grip", "path"}      # nothing from the simulator's truth
     env.close()
 
 
@@ -160,15 +160,30 @@ def test_teacher_misses_and_tries_again():
     env, good = HouseEnv(EnvConfig(rooms=(ROOMS[0],), images=False)), 0
     for seed in range(16):                                         # a miss that holds the object by chance is thrown away
         env.reset(seed, room=ROOMS[0])
-        teacher, learn, closed = Expert(env, miss=1.0, rng=np.random.default_rng(seed)), [], []
-        if teacher.run(lambda o, a, x: (learn.append(teacher.learn), closed.append(a[6] > 0)))["success"]:
+        teacher, learn, closed, height = Expert(env, miss=1.0, rng=np.random.default_rng(seed)), [], [], []
+        if teacher.run(lambda o, a, x: (learn.append(teacher.learn), closed.append(a[6] > 0), height.append(o["hand_pos"][2])))["success"]:
             good += 1
             learn, closed = np.array(learn), np.array(closed)
             assert (np.diff(closed.astype(int)) == 1).sum() == 2             # the fingers close twice
             assert (~learn).any() and learn[0] and learn[-1]
             assert closed[~learn][-5:].all() and not closed[~learn][0]       # not learned: going wrong and closing
-            assert not closed[np.flatnonzero(~learn)[-1] + 1]                # learned: open again
+            back = np.flatnonzero(~learn)[-1] + 1                            # learned: go up closed, open only there
+            n = np.argmin(closed[back:])
+            assert n > 1 and max(height[back:back + n + 6]) - height[back + n] < 0.025       # it is not going up any more
     assert good >= 5
+    env.close()
+
+
+@needs_assets
+def test_the_hand_remembers_its_way():
+    env = HouseEnv(EnvConfig(rooms=(ROOMS[0],), images=False))
+    for _ in range(2):                                             # a new scene starts a new way
+        seen = [env.reset(5)["hand_pos"]]
+        for _ in range(70):
+            obs, *_ = env.step([0, 0, 0.1, 0, 0, 0, 1])
+            seen.append(obs["hand_pos"])
+            assert len(env.observe()["path"]) == min(64, len(seen))              # looking twice changes nothing
+            assert np.allclose(obs["path"][:, :3], seen[-64:]) and obs["path"][-1, 3] == obs["grip"]
     env.close()
 
 
@@ -183,7 +198,7 @@ def test_teacher_notices_a_mistake_late():
             kinds.add(teacher.late)
             learn, closed = np.array(learn), np.array(closed)
             back = np.flatnonzero(~learn)[-1] + 1
-            assert not closed[back] and closed[back:].any() and learn[-1]    # open, go back, take it again
+            assert closed[back:].any() and not closed[back:][:6].all() and learn[-1]       # open, go back, take it again
             assert (np.diff(closed.astype(int)) == 1).sum() == 2
     assert good >= 6 and kinds == {"empty", "drop"}
     env.close()

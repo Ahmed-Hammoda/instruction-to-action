@@ -95,6 +95,17 @@ class Expert:
         return s.centre(t.dest)[:2], high - 0.02 if t.relation == "in" else high + 0.005
 
     # ---- a mistake and how to come back from it
+    def _up_and_open(self, p, rot):
+        """Go up first and open the fingers only there. So open fingers near the object always mean "go down and hold
+        it", and closed fingers with nothing between them always mean "go up"."""
+        s = self.env.scene
+        hand = s.spot.base + s.R_base @ self.env.ctrl.pos
+        hand[2] = max(hand[2], self._above(self._grasp(p)[0])[2])
+        yield from self._go(s.to_base(hand), rot, self.env.ctrl.grip > 0.5, speed=0.8)
+        yield from self._wait(False, 4)
+        if s.tilt(p) > 15:
+            raise Stuck("the object fell over")
+
     def _above(self, grasp):
         over = grasp.copy()
         over[2] = max(grasp[2] + 0.10, max(self.env.scene.z_range(p)[1] for p in self.env.scene.placed) + 0.03)
@@ -107,7 +118,7 @@ class Expert:
             raise Stuck("wanted to miss but holds it")
 
     def _miss(self, p):
-        """Close the fingers beside or above the object, or in the middle of a mug; then open and go up again.
+        """Close the fingers beside or above the object, or in the middle of a mug; then go up again and open.
 
         Only the way back is meant to be learned. It starts when the fingers have closed, because from then on the
         robot can see that they hold nothing.
@@ -136,24 +147,12 @@ class Expert:
         d = s.to_base(s.centre(p)) - self.env.arm.state().pos
         if s.touching(p) and np.linalg.norm(d[:2]) < 0.02 and way != "middle":
             raise Stuck("wanted to miss but holds it")
-        yield from self._wait(False, 2)
-        hand = s.spot.base + s.R_base @ self.env.ctrl.pos
-        hand[2] = self._above(self._grasp(p)[0])[2]
-        yield from self._go(s.to_base(hand), rot, False, speed=0.8)
-        if s.tilt(p) > 15:
-            raise Stuck("the object fell over")
+        yield from self._up_and_open(p, rot)
 
     def _back(self, p):
         """From a mistake to the point above the object, with open fingers. This part is meant to be learned."""
-        s = self.env.scene
         self.learn = True
-        rot = self.env.ctrl.rot.copy()
-        yield from self._wait(False, 2)
-        hand = s.spot.base + s.R_base @ self.env.ctrl.pos
-        hand[2] = max(hand[2], self._above(self._grasp(p)[0])[2])
-        yield from self._go(s.to_base(hand), rot, False, speed=0.8)
-        if s.tilt(p) > 15:
-            raise Stuck("the object fell over")
+        yield from self._up_and_open(p, self.env.ctrl.rot.copy())
 
     def _late_empty(self, p):
         """Closes the fingers beside the object and goes on as if it held it: up, to the destination, down, open, up.

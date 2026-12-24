@@ -2,6 +2,7 @@
 
     python scripts/v2_train.py --data ~/ita_data/packed --out outputs/v2_20m
     python scripts/v2_train.py --data ... --out ... --vision siglip2 --head flow --size 100m
+    python scripts/v2_train.py --data ... --out ... --head mixture,mixture+memory,mixture+memory+close
 
 The same line continues a stopped run, with the same batches and random numbers as if it had never stopped. best.pt has
 the lowest error on demos kept out of training (from new rooms with --check-data). These numbers only show whether
@@ -47,12 +48,12 @@ def check(agent, learners, loader):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--data", required=True)
+    p.add_argument("--data", required=True, nargs="+", help="one or more folders made by v2_pack.py")
     p.add_argument("--out", required=True)
     p.add_argument("--check-data", default="", help="packed demos of rooms and objects that are never trained; decides which version is best")
     p.add_argument("--size", default="20m", choices=SIZES)
     p.add_argument("--vision", default="dinov2", help="dinov2, dinov3, siglip2, or two: dinov2,siglip2")
-    p.add_argument("--head", default="regression", help="regression, flow or mixture; several with a comma are trained side by side")
+    p.add_argument("--head", default="regression", help="regression, flow or mixture, with +memory and +close; several with a comma are trained side by side")
     p.add_argument("--steps", type=int, default=60_000)
     p.add_argument("--batch", type=int, default=256)
     p.add_argument("--lr", type=float, default=3e-4)
@@ -75,16 +76,21 @@ def main():
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     if a.gpu_gb and dev == "cuda":
         torch.cuda.set_per_process_memory_fraction(min(1.0, a.gpu_gb * 2**30 / torch.cuda.get_device_properties(0).total_memory))
-    out, data, without = Path(a.out).expanduser(), Path(a.data).expanduser(), HELD_OUT if a.leave_out else ()
+    out, data, without = Path(a.out).expanduser(), [Path(d).expanduser() for d in a.data], HELD_OUT if a.leave_out else ()
     train, val = Demos(data, a.part, without=without), Demos(data, "val", without=without)
     new = Demos(Path(a.check_data).expanduser(), "all", without=without) if a.check_data else None
     scale, heads = train.action_scale(), a.head.split(",")
-    learners = [Learner(PolicyConfig(**SIZES[a.size], vision=tuple(a.vision.split(",")), head=h, dropout=a.dropout),
-                        out / h if len(heads) > 1 else out, scale, a, dev) for h in heads]
-    agent = Agent(learners[0].ema, dev)                                        # only its encoders are used here
+    learners = []
+    for name in heads:
+        h, *more = name.split("+")
+        assert set(more) <= {"memory", "close"}, name
+        c = PolicyConfig(**SIZES[a.size], vision=tuple(a.vision.split(",")), head=h, dropout=a.dropout, **{m: True for m in more})
+        learners.append(Learner(c, out / name.replace("+", "_") if len(heads) > 1 else out, scale, a, dev))
+        learners[-1].name = name
+    agent = Agent(learners[0].ema, dev, any(x.net.c.close for x in learners))  # only its encoders are used here
     for x in learners:
-        (x.out / "settings.json").write_text(json.dumps(dict(vars(a), head=x.net.c.head), indent=1))
-        print(f"{x.net.c.head}: {sum(q.numel() for q in x.net.parameters()) / 1e6:.1f} M parameters, starting at step {x.step}")
+        (x.out / "settings.json").write_text(json.dumps(dict(vars(a), head=x.name), indent=1))
+        print(f"{x.name}: {sum(q.numel() for q in x.net.parameters()) / 1e6:.1f} M parameters, starting at step {x.step}")
     print(f"{len(train.demos)} demos, {len(train)} examples; to check: {len(val.demos)} demos from training rooms, "
           f"{len(new.demos) if new else 0} from new rooms", flush=True)
 
@@ -109,7 +115,7 @@ def main():
                 row = dict(step=step, per_sec=speed, **{f"train_{k}": round(float(s) / x.since, 5) for k, s in x.sums.items()},
                            **u, **{f"new_{k}": s for k, s in v.items()})
                 x.report(row, row.get("new_action_error", row.get("action_error", row["train_loss"])), step % a.copy == 0 or step == a.steps)
-                print(x.net.c.head, row, flush=True)
+                print(x.name, row, flush=True)
             t0, since = time.time(), step
         if step % a.save == 0 or step in (a.steps, stop):
             for x in learners:

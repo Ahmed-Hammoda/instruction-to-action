@@ -2058,3 +2058,47 @@ of the big test may be mostly hands that never close, not wrong objects. Few tas
 
 `docs/instructions_v2.csv`: 449 instructions (146 combinations), 359 trained and 90 never trained. Checked against the 25,613 training demos:
 every one of the 359 occurs at least 8 times, none of the 90 occurs.
+
+### Why the hand goes up and down above the soap bottle (23 Dec 2026)
+
+Seen in the dashboard with "place the soap bottle beside the cup" (a never-trained combination). Repeated on the server in 100 new scenes
+(50 known rooms, 50 new rooms, seeds from 60,000, not test seeds) with every decision recorded. 2B, step 38,000.
+
+- 68 of 100 solved, 88 lifted. In 10 of the 32 failures the open hand changes 5 times or more between up and down above the bottle (3 of the 68 successes).
+- Clearest case (seed 60017): the bottle is found within 1 to 2 cm, the hand is 0.8 cm beside the grasp point, and it hovers until the time is over.
+- The policy sees one moment and has no memory. In the demos, with the open hand 5 to 8 cm above the object centre and within 3 cm sideways, the teacher goes
+  up in 6 % of the steps (soap bottle 3 %). All of these are after a missed grasp (20 %), none on a first try. A likely cause, not proven.
+
+Without training, same 100 scenes:
+
+| | Solved | Lifted |
+|---|---|---|
+| Now (8 of 16 actions, best answer) | 68 | 88 |
+| All 16 actions before looking again | 56 | 73 |
+| Prefer the answer that continues the last plan (weight 3) | 69 | 92 |
+
+Doing the whole plan stops the hovering but grasps worse. Preferring the last plan makes no clear difference. So this needs training: better demos and a short memory.
+A third setting (weight 10) was stopped after 50 scenes (36 against 34) because three tests at once used 57 of the server's 62 GB of memory.
+
+## 23. Stage 1: fix the basics with 12 objects (started 24 December 2026)
+
+Goal: no more up and down above the object, better grasps, the same small model. Three changes:
+
+1. **The teacher keeps the fingers closed after a miss until the hand is up again.** Before, it opened them beside the object and then went up, which looks just
+   like the moment before a grasp. The 6,021 old second-try demos are left out of training and replaced by 6,000 new ones (new scenes, seeds from 2,000,000).
+   Trial: the old demos open while still low in 278 of 300 cases, the new ones in 0 of 40. More tries are thrown away now (42 % saved, before 60 %).
+2. **Memory** (option `+memory`): hand position and finger opening 4, 8, 16, 24, 32 and 48 steps ago (0.3 to 3.2 s). It is hidden in 20 % of the training examples,
+   so that the policy does not learn to copy its own movement.
+3. **A closer look** (option `+close`): the part of the hand camera picture around the finger tips, twice as large, as 80 more points. The hand camera sees 106 degrees,
+   so at a grasp one point covered about 5 cm of the table. No new camera: the policy still has two.
+
+Training: three models of 22.6 to 22.8 M side by side on the same batches, mixture head: only the new demos / + memory / + memory and close look. 40,000 steps
+(the best version of 2B was step 38,000), same left-out combinations. `scripts/v2_train.py --head mixture,mixture+memory,mixture+memory+close`.
+
+**The teacher is not the limit.** In the 30,000 demos, tries without a planned mistake are clean and successful in 89 % (cup) to 95 % (mug) of the scenes; sponge 91 %,
+soap bottle 90 %. The policy solved only 4 of 36 sponge tasks. (Training rooms only; a test on the 1,600 tasks of the big test follows. Its first run crashed while saving.)
+
+**Speed** (batch 256, pictures of three views): three small models together 1.27 steps per second, 16 GB of GPU memory; the 100 M model (104.2 M) alone 1.19 steps
+per second, 25 GB. So 60,000 steps of the 100 M model take about 14 hours. The time goes into the frozen vision encoder and the loading, not into the policy.
+
+Dashboard: the big picture now shows a stand of aluminium profiles instead of the plain pillar. The two pictures of the policy are unchanged, because all demos show the pillar.

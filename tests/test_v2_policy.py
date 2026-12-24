@@ -9,11 +9,11 @@ torch = pytest.importorskip("torch")
 from ita_policy import SIZES, Policy, PolicyConfig  # noqa: E402
 from ita_policy.agent import part_to_do  # noqa: E402
 from ita_policy.change import shift_and_zoom  # noqa: E402
-from ita_policy.data import Order, long_waits, valid_steps  # noqa: E402
+from ita_policy.data import Demos, Order, long_waits, valid_steps  # noqa: E402
 from ita_policy.encoders import TEXT_WIDTH, VISION_WIDTH  # noqa: E402
 from ita_policy.held_out import HELD_OUT, choose_words  # noqa: E402
 from ita_policy.learner import Learner  # noqa: E402
-from ita_policy.model import point_rays  # noqa: E402
+from ita_policy.model import BACK, look_back, point_rays  # noqa: E402
 
 SMALL = dict(width=96, heads=4, enc_layers=2, dec_layers=2, dropout=0.0)
 
@@ -23,7 +23,8 @@ def fake(n=4, vision=1):
     keep = torch.arange(9)[None] < torch.tensor([9, 5, 7, 3])[:n, None]
     o = dict(scene=torch.randn(n, 80, VISION_WIDTH * vision), wrist=torch.randn(n, 80, VISION_WIDTH * vision),
              scene_ray=torch.randn(n, 80, 6), wrist_ray=torch.randn(n, 80, 6), words=torch.randn(n, 9, TEXT_WIDTH),
-             keep=keep, state=torch.randn(n, 10))
+             keep=keep, state=torch.randn(n, 10), past=torch.randn(n, len(BACK), 4), close=torch.randn(n, 80, VISION_WIDTH * vision),
+             close_ray=torch.randn(n, 80, 6))
     return o, torch.rand(n, 16, 7) * 2 - 1, torch.ones(n, 16, dtype=torch.bool), torch.randn(n, 2, 3)
 
 
@@ -46,6 +47,77 @@ def test_head_can_learn_four_examples(head):
     a, found = net.eval().act(o)
     assert a.shape == (4, 16, 7) and found.shape == (4, 2, 3)
     assert (a - actions).abs().mean() < 0.15                       # 0.5 for a model that knows nothing
+
+
+@pytest.mark.parametrize("extra", [dict(memory=True), dict(close=True), dict(memory=True, close=True)])
+def test_memory_and_close_look(extra, tmp_path):
+    o, actions, valid, points = fake()
+    for k in ("scene", "wrist", "close", "state", "words", "past"):                # four examples that look the same,
+        o[k] = o[k][:1].expand_as(o[k]).clone()
+    o["keep"][:] = True
+    for k in ("past",) * extra.get("memory", False) or ("close",):                 # except for the new part
+        o[k] = torch.randn_like(o[k])
+    net = Policy(PolicyConfig(**SMALL, **extra, forget=0.0))
+    for k in ("scene_ray", "wrist_ray", "close_ray"):
+        o[k] = o[k][:1].expand_as(o[k])
+    opt = torch.optim.AdamW(net.parameters(), 1e-3)
+    for _ in range(300):
+        opt.zero_grad()
+        net.losses(o, actions, valid, points)["loss"].backward()
+        opt.step()
+    a, _ = net.eval().act(o)
+    assert (a - actions).abs().mean() < 0.15
+    torch.save(dict(policy=net.state_for_file()), tmp_path / "x.pt")
+    assert torch.equal(a, Policy.from_file(tmp_path / "x.pt").act(o)[0])
+
+
+def test_memory_can_be_hidden():
+    o, *_ = fake()
+    net = Policy(PolicyConfig(**SMALL, memory=True, forget=1.0)).train()
+    a = net.encode(o)[2]
+    o["past"] = torch.randn_like(o["past"])
+    assert torch.equal(a, net.encode(o)[2]) and not torch.equal(net.eval().encode(o)[2], a)
+
+
+def test_look_back_is_the_same_in_training_and_on_the_robot():
+    whole = np.arange(400.0).reshape(100, 4)
+    for t in (0, 3, 30, 90):
+        assert np.array_equal(look_back(whole, t), look_back(whole[:t + 1][-64:], min(t, 63)))
+    assert np.array_equal(look_back(whole, 53, 50)[:, 0], whole[[50] * 6, 0])     # never into the demo before
+
+
+def test_two_packed_folders_are_like_one(tmp_path):
+    import io
+    import json
+
+    from PIL import Image
+    rng, folders = np.random.default_rng(0), []
+    for f, metas in enumerate(([(1, 3, False), (2, 3, True)], [(3, 4, True)])):    # seed, format, miss
+        folders.append(tmp_path / str(f))
+        folders[-1].mkdir()
+        n = [12] * len(metas)
+        jpg = []
+        for seed, *_ in metas:
+            for t in range(12):
+                for c in range(2):
+                    b = io.BytesIO()
+                    Image.new("RGB", (32, 24), (60 * seed, 10 * t, 200 * c)).save(b, "JPEG", quality=95)
+                    jpg.append(b.getvalue())
+        (folders[-1] / "pictures.bin").write_bytes(b"".join(jpg))
+        N = sum(n)
+        rows = dict(hand_pos=rng.random((N, 3)), hand_rot=rng.random((N, 3, 3)), grip=rng.random(N), action=rng.random((N, 7)) + 0.1,
+                    target_pos=rng.random((N, 3)), dest_pos=rng.random((N, 3)), wrist_cam_pos=rng.random((N, 3)), wrist_cam_rot=rng.random((N, 3, 3)))
+        cams = {k: rng.random((len(n), 3, 3)) for k in ("scene_cam_K", "scene_cam_rot", "wrist_cam_K")}
+        np.savez(folders[-1] / "steps.npz", **rows, **cams, scene_cam_pos=rng.random((len(n), 3)), learn=np.ones(N, bool), pushed=np.zeros(N, bool),
+                 start=np.r_[0, np.cumsum([len(j) for j in jpg])], first=np.r_[0, np.cumsum(n)], demo=np.repeat(np.arange(len(n)), n),
+                 metas=json.dumps([dict(seed=s, format=v, miss=m, words=["egg", "", ""], command=str(s), steps=12) for s, v, m in metas]))
+    d = Demos(folders, "all")
+    assert len(d) == 24 and [d[i]["command"] for i in (0, 11, 12, 23)] == ["1", "1", "3", "3"]      # the old miss is left out
+    alone = Demos(folders[1], "all")
+    for i in (0, 5, 11):
+        for k, v in alone[i].items():
+            assert k == "command" or np.array_equal(np.asarray(v), np.asarray(d[12 + i][k])), k
+        assert abs(int(d[12 + i]["scene"][1].float().mean()) - 10 * i) < 4 and d[12 + i]["wrist"][2].float().mean() > 190
 
 
 def test_padding_words_change_nothing():

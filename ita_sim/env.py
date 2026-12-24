@@ -11,6 +11,9 @@ from ita_sim.scene import SCENE_CAM, WRIST_CAM, Placed, Scene
 from ita_sim.vary import place_camera, vary_look
 
 
+PATH = 64                                # so many steps of its own way the hand remembers (4 seconds)
+
+
 class SceneError(RuntimeError):
     """No valid scene was found for this seed."""
 
@@ -54,7 +57,7 @@ class HouseEnv:
         for _ in range(tries):
             why = self._try_scene(rng, room or int(rng.choice(self.rooms)), skill, *words)
             if why is None:
-                self.steps, self.held, self.hits = 0, 0, []
+                self.steps, self.held, self.hits, self.path = 0, 0, [], []
                 return self.observe()
             self.rejected.append(why)
         raise SceneError(f"seed {seed}: no valid scene, reasons {self.rejected}")
@@ -164,6 +167,9 @@ class HouseEnv:
         a = self.arm.state()
         obs = dict(command=self.task.command, q=a.q.astype(np.float32), hand_pos=a.pos.astype(np.float32),
                    hand_rot=a.rot.astype(np.float32), grip=np.float32(a.grip))
+        if len(self.path) <= self.steps:                    # one row per step, also when it is looked at twice
+            self.path.append(np.r_[obs["hand_pos"], obs["grip"]])
+        obs["path"] = np.stack(self.path[-PATH:])
         if self.cfg.images:
             obs["scene"], obs["wrist"] = self.render(SCENE_CAM), self.render(WRIST_CAM)
         return obs

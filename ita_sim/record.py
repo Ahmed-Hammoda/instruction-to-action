@@ -18,7 +18,8 @@ from ita_sim.expert import Expert
 from ita_sim.robot import CONTROL_DT
 from ita_sim.scene import WRIST_CAM
 
-FORMAT = 3                    # 3: learn (False for steps that are wrong on purpose), misses, shorter waits
+FORMAT = 4                    # 3: learn (False for steps that are wrong on purpose), misses, shorter waits
+                              # 4: after a miss the fingers stay closed until the hand is up again
 
 
 def folder(root, seed: int) -> Path:

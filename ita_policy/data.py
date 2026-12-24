@@ -12,6 +12,8 @@ import numpy as np
 import torch
 from PIL import Image
 
+from ita_policy.model import look_back
+
 CAMS = ("scene", "wrist")
 NUMBERS = ("hand_pos", "hand_rot", "grip", "action", "target_pos", "dest_pos", "wrist_cam_pos", "wrist_cam_rot")
 
@@ -75,6 +77,12 @@ def long_waits(action, demo, most: int = 5):
     return still & (count >= most)
 
 
+def old_miss(meta) -> bool:
+    """Early second-try demos open the fingers beside the object and then go up. That looks just like the moment before a
+    grasp, so the policy learned to go up and down for ever. Since format 4 the fingers stay closed on the way up."""
+    return bool(meta.get("miss")) and meta["format"] < 4
+
+
 class Order(torch.utils.data.Sampler):
     """The batches of a whole training, one round after the other, each round shuffled anew.
 
@@ -103,17 +111,30 @@ class Demos(torch.utils.data.Dataset):
     """
 
     def __init__(self, folder, part: str = "train", horizon: int = 16, without=()):
-        self.folder, self.horizon, self.file = Path(folder), horizon, None
-        with np.load(self.folder / "steps.npz") as z:
-            self.z = {k: z[k] for k in z.files}
-        self.metas = json.loads(str(self.z.pop("metas")))
-        self.z.setdefault("learn", np.ones(len(self.z["demo"]), bool))
+        """folder: one packed folder or a list of them."""
+        folders = [Path(f) for f in (folder if isinstance(folder, (list, tuple)) else [folder])]
+        self.folders, self.horizon, self.files = folders, horizon, None
+        parts, self.metas, self.starts, demos, steps = [], [], [], 0, [0]
+        for f in folders:
+            with np.load(f / "steps.npz") as z:
+                z = {k: z[k] for k in z.files}
+            self.metas += json.loads(str(z.pop("metas")))
+            z.setdefault("learn", np.ones(len(z["demo"]), bool))
+            self.starts.append(z.pop("start")), z.pop("first")
+            z["demo"] = z["demo"] + demos
+            demos, steps = len(self.metas), steps + [steps[-1] + len(z["demo"])]
+            parts.append(z)
+        self.z = {k: np.concatenate([z[k] for z in parts]) for k in parts[0]}
+        self.begins = np.array(steps)                                          # first step of every folder
+        self.path = np.c_[self.z["hand_pos"], self.z["grip"]].astype(np.float32)       # of all steps, for the memory
+        self.path_first = np.searchsorted(self.z["demo"], np.arange(demos + 1))
         self.picture = np.flatnonzero(~long_waits(self.z["action"], self.z["demo"]))      # the steps that are used
         for k in (*NUMBERS, "learn", "pushed", "demo"):
             self.z[k] = self.z[k][self.picture]
-        self.z["first"] = np.searchsorted(self.z["demo"], np.arange(len(self.metas) + 1))
+        self.z["first"] = np.searchsorted(self.z["demo"], np.arange(demos + 1))
         val = np.array([m["seed"] % 50 == 0 for m in self.metas])
         chosen = np.ones(len(val), bool) if part == "all" else val if part == "val" else ~val
+        chosen = chosen & ~np.array([old_miss(m) for m in self.metas])
         if without:
             chosen = chosen & ~np.array([tuple(m["words"]) in set(without) for m in self.metas])
         self.demos = np.flatnonzero(chosen)
@@ -122,11 +143,13 @@ class Demos(torch.utils.data.Dataset):
     def __len__(self):
         return len(self.steps)
 
-    def _picture(self, i):
-        if self.file is None:                                # opened in each worker process
-            self.file = np.memmap(self.folder / "pictures.bin", np.uint8, "r")
-        a, b = self.z["start"][i:i + 2]
-        return torch.from_numpy(np.array(Image.open(io.BytesIO(self.file[a:b].tobytes())))).permute(2, 0, 1)
+    def _picture(self, step, cam):
+        if self.files is None:                               # opened in each worker process
+            self.files = [np.memmap(f / "pictures.bin", np.uint8, "r") for f in self.folders]
+        n = np.searchsorted(self.begins, step, side="right") - 1
+        i = 2 * (step - self.begins[n]) + cam
+        a, b = self.starts[n][i:i + 2]
+        return torch.from_numpy(np.array(Image.open(io.BytesIO(self.files[n][a:b].tobytes())))).permute(2, 0, 1)
 
     def __getitem__(self, i):
         z, t = self.z, self.steps[i]
@@ -137,7 +160,8 @@ class Demos(torch.utils.data.Dataset):
         n = min(self.horizon, end - t)
         actions[:n] = z["action"][t:t + n]
         return dict(
-            scene=self._picture(2 * self.picture[t]), wrist=self._picture(2 * self.picture[t] + 1), command=self.metas[d]["command"],
+            scene=self._picture(self.picture[t], 0), wrist=self._picture(self.picture[t], 1), command=self.metas[d]["command"],
+            past=look_back(self.path, self.picture[t], self.path_first[d]),
             hand_pos=z["hand_pos"][t], hand_rot=z["hand_rot"][t], grip=np.float32(z["grip"][t]),
             scene_K=z["scene_cam_K"][d], scene_pos=z["scene_cam_pos"][d], scene_rot=z["scene_cam_rot"][d],
             wrist_K=z["wrist_cam_K"][d], wrist_pos=z["wrist_cam_pos"][t], wrist_rot=z["wrist_cam_rot"][t],

@@ -6,6 +6,10 @@ What it gets (all of it is also known on a real robot):
               The fixed camera stands somewhere else in every scene; this is how the model knows left from right.
     words     the command, one vector per word piece
     state     hand position, hand rotation, how closed the fingers are. No joint angles, so another arm can be used.
+    memory    (option) where the hand was and how closed it was during the last 3 seconds. Without it the model cannot
+              know if it is on the way down to an object or has just tried to take it.
+    close     (option) 80 more points for the middle of the hand camera, twice as large. That camera sees very wide,
+              so without this one point covers about 5 cm of the table when the hand is at the object.
 
 What it gives:
     16 actions, about one second of hand movement
@@ -15,6 +19,7 @@ What it gives:
 """
 from dataclasses import asdict, dataclass
 
+import numpy as np
 import torch
 import torch.nn as nn
 
@@ -36,11 +41,15 @@ class PolicyConfig:
     horizon: int = 16
     actions: int = 7
     find_weight: float = 1.0             # importance of finding the objects (error in metres)
+    memory: bool = False
+    forget: float = 0.2                  # training: so often the memory is hidden, or the model would only copy itself
+    close: bool = False
 
 
 SIZES = {"20m": dict(width=384, heads=6, enc_layers=5, dec_layers=5),
          "100m": dict(width=768, heads=12, enc_layers=6, dec_layers=6)}
 STATE = 10
+BACK = (4, 8, 16, 24, 32, 48)            # the memory: so many steps of 66 ms ago
 
 
 def point_rays(K, pos, rot, size=(240, 320)):
@@ -54,6 +63,11 @@ def point_rays(K, pos, rot, size=(240, 320)):
     d = torch.stack([(u - cx) / f, -(v - cy) / f, -torch.ones_like(u).expand(len(K), -1)], -1)   # looks along -z
     d = nn.functional.normalize(d, dim=-1) @ rot.transpose(1, 2)
     return torch.cat([pos[:, None].expand_as(d), d], -1)
+
+
+def look_back(path, now, first=0):
+    """The rows of the path at BACK steps before `now`. Before the first step the hand stood still."""
+    return path[np.maximum(now - np.array(BACK), first)]
 
 
 def hand_state(pos, rot, grip):
@@ -80,19 +94,32 @@ class Policy(nn.Module):
         self.decoder = Stack(c.dec_layers, D, c.heads, c.dropout, cross=True)
         self.find = nn.Linear(D, 3)
         self.head = HEADS[c.head](c)
+        if c.memory:
+            self.past, self.when = mlp(4 + 3 * 12, D), nn.Parameter(torch.randn(len(BACK), D) * 0.02)
+        if c.close:
+            self.kind_close = nn.Parameter(torch.randn(D) * 0.02)
         self.register_buffer("a_mean", torch.zeros(c.actions))
         self.register_buffer("a_std", torch.ones(c.actions))
 
     def encode(self, o):
-        """o: scene, wrist (B, 80, F); scene_ray, wrist_ray (B, 80, 6); words (B, L, 768); keep (B, L); state (B, 10)"""
+        """o: scene, wrist (B, 80, F); scene_ray, wrist_ray (B, 80, 6); words (B, L, 768); keep (B, L); state (B, 10)
+        with memory: past (B, 6, 4), hand position and fingers at BACK; with close: close, close_ray like wrist"""
         B = len(o["state"])
         parts = [self.see(o[c]) + self.ray(waves(o[c + "_ray"], 6)) + self.place + self.kind[i]
                  for i, c in enumerate(("scene", "wrist"))]
-        s = o["state"]
+        s, hide = o["state"], None
+        if self.c.close:
+            parts.append(self.see(o["close"]) + self.ray(waves(o["close_ray"], 6)) + self.place + self.kind_close)
+        if self.c.memory:
+            way = o["past"][..., :3] - s[:, None, :3]                         # seen from where the hand is now
+            hide = len(parts) * len(self.place)                               # where these tokens begin
+            parts.append(self.past(torch.cat([way, o["past"][..., 3:], waves(way, 6)[..., 3:]], -1)) + self.when)
         parts += [(self.state(torch.cat([s, waves(s[:, :3], 6)[:, 3:]], -1)) + self.kind[3])[:, None],
                   self.finders.expand(B, -1, -1)]
         n = sum(p.shape[1] for p in parts)
         keep = torch.cat([torch.ones(B, n, dtype=torch.bool, device=s.device), o["keep"]], 1)
+        if self.training and hide is not None:
+            keep[:, hide:hide + len(BACK)] = torch.rand(B, 1, device=s.device) >= self.c.forget
         memory = self.encoder(torch.cat(parts + [self.read(o["words"]) + self.kind[2]], 1), keep=keep)
         return memory, keep, self.find(memory[:, n - 2:n])
 
