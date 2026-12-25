@@ -1,0 +1,12 @@
+# Version 2 (ita_sim, ita_policy, scripts/v2_*.py). Install torch and torchvision first, with the CUDA build that fits.
+# Tested with Python 3.12, torch 2.15, transformers 5.27 and mujoco 3.5.
+mujoco==3.5.0
+numpy
+scipy
+opencv-python-headless
+imageio
+imageio-ffmpeg
+pillow
+transformers>=5
+sentencepiece
+pytest

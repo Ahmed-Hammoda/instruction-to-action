@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" width="1000" height="400" font-family="Inter, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif" role="img" aria-label="Success rates of version 2.0.0">
+<rect width="1000" height="400" rx="12" fill="#ffffff"/>
+<text x="24" y="34" font-size="16" fill="#191919" font-weight="600" text-anchor="start">Main test: 1,612 tasks</text>
+<text x="24" y="54" font-size="12" fill="#666666" font-weight="400" text-anchor="start">Success rate in the simulator, %</text>
+<text x="524" y="34" font-size="16" fill="#191919" font-weight="600" text-anchor="start">Hard groups: 1,616 tasks</text>
+<text x="524" y="54" font-size="12" fill="#666666" font-weight="400" text-anchor="start">Version 2.0.0, success rate, %</text>
+<rect x="24" y="70" width="10" height="10" rx="2" fill="#9aa3ad"/><text x="40" y="79" font-size="12" fill="#666666" font-weight="400" text-anchor="start">Stage 1 model (24 December 2026)</text><rect x="262" y="70" width="10" height="10" rx="2" fill="#257de0"/><text x="278" y="79" font-size="12" fill="#666666" font-weight="400" text-anchor="start">Version 2.0.0</text>
+<text x="218" y="124" font-size="12.5" fill="#191919" font-weight="400" text-anchor="end">Known rooms, trained tasks</text>
+<path d="M226,100 h154.4 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-154.4 z" fill="#9aa3ad"/>
+<path d="M226,119 h185.2 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-185.2 z" fill="#257de0"/>
+<text x="391.4" y="113" font-size="12" fill="#666666" font-weight="400" text-anchor="start">79.2</text>
+<text x="422.2" y="132" font-size="12.5" fill="#191919" font-weight="600" text-anchor="start">94.6</text>
+<text x="218" y="194" font-size="12.5" fill="#191919" font-weight="400" text-anchor="end">New rooms, trained tasks</text>
+<path d="M226,170 h179.6 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-179.6 z" fill="#9aa3ad"/>
+<path d="M226,189 h189.0 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-189.0 z" fill="#257de0"/>
+<text x="416.6" y="183" font-size="12" fill="#666666" font-weight="400" text-anchor="start">91.8</text>
+<text x="426.0" y="202" font-size="12.5" fill="#191919" font-weight="600" text-anchor="start">96.5</text>
+<text x="218" y="264" font-size="12.5" fill="#191919" font-weight="400" text-anchor="end">Known rooms, never-trained tasks</text>
+<path d="M226,240 h168.0 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-168.0 z" fill="#9aa3ad"/>
+<path d="M226,259 h184.6 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-184.6 z" fill="#257de0"/>
+<text x="405.0" y="253" font-size="12" fill="#666666" font-weight="400" text-anchor="start">86.0</text>
+<text x="421.6" y="272" font-size="12.5" fill="#191919" font-weight="600" text-anchor="start">94.3</text>
+<text x="218" y="334" font-size="12.5" fill="#191919" font-weight="400" text-anchor="end">New rooms, never-trained tasks</text>
+<path d="M226,310 h168.0 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-168.0 z" fill="#9aa3ad"/>
+<path d="M226,329 h189.6 a4,4 0 0 1 4,4 v9 a4,4 0 0 1 -4,4 h-189.6 z" fill="#257de0"/>
+<text x="405.0" y="323" font-size="12" fill="#666666" font-weight="400" text-anchor="start">86.0</text>
+<text x="426.6" y="342" font-size="12.5" fill="#191919" font-weight="600" text-anchor="start">96.8</text>
+<line x1="226" y1="92" x2="226" y2="356" stroke="#c9ced4"/>
+<text x="704" y="94" font-size="12.5" fill="#191919" font-weight="400" text-anchor="end">Turn of 30 degrees or more</text>
+<path d="M712,80 h189.0 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-189.0 z" fill="#257de0"/>
+<text x="912.0" y="94" font-size="12.5" fill="#191919" font-weight="600" text-anchor="start">96.5</text>
+<text x="704" y="130" font-size="12.5" fill="#191919" font-weight="400" text-anchor="end">Many objects</text>
+<path d="M712,116 h186.2 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-186.2 z" fill="#257de0"/>
+<text x="909.2" y="130" font-size="12.5" fill="#191919" font-weight="600" text-anchor="start">95.1</text>
+<text x="704" y="166" font-size="12.5" fill="#191919" font-weight="400" text-anchor="end">Look-alike objects</text>
+<path d="M712,152 h181.0 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-181.0 z" fill="#257de0"/>
+<text x="904.0" y="166" font-size="12.5" fill="#191919" font-weight="600" text-anchor="start">92.5</text>
+<text x="704" y="202" font-size="12.5" fill="#191919" font-weight="400" text-anchor="end">Lying objects</text>
+<path d="M712,188 h179.0 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-179.0 z" fill="#257de0"/>
+<text x="902.0" y="202" font-size="12.5" fill="#191919" font-weight="600" text-anchor="start">91.5</text>
+<text x="704" y="238" font-size="12.5" fill="#191919" font-weight="400" text-anchor="end">Ends the task itself</text>
+<path d="M712,224 h178.2 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-178.2 z" fill="#257de0"/>
+<text x="901.2" y="238" font-size="12.5" fill="#191919" font-weight="600" text-anchor="start">91.1</text>
+<text x="704" y="274" font-size="12.5" fill="#191919" font-weight="400" text-anchor="end">“Next to”, never trained</text>
+<path d="M712,260 h178.2 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-178.2 z" fill="#257de0"/>
+<text x="901.2" y="274" font-size="12.5" fill="#191919" font-weight="600" text-anchor="start">91.1</text>
+<text x="704" y="310" font-size="12.5" fill="#191919" font-weight="400" text-anchor="end">Second task, same table</text>
+<path d="M712,296 h173.4 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-173.4 z" fill="#257de0"/>
+<text x="896.4" y="310" font-size="12.5" fill="#191919" font-weight="600" text-anchor="start">88.7</text>
+<text x="704" y="346" font-size="12.5" fill="#191919" font-weight="400" text-anchor="end">Swapped object and place</text>
+<path d="M712,332 h173.0 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-173.0 z" fill="#257de0"/>
+<text x="896.0" y="346" font-size="12.5" fill="#191919" font-weight="600" text-anchor="start">88.5</text>
+<line x1="712" y1="74" x2="712" y2="356" stroke="#c9ced4"/>
+<text x="24" y="386" font-size="11.5" fill="#666666" font-weight="400" text-anchor="start">Bars start at 0 and would end at 100. “Never-trained” tasks combine an object and a place that were left out of training.</text>
+</svg>

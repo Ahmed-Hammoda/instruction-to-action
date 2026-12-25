@@ -4,9 +4,20 @@ Every experiment we ran, with its setup, exact command, result, and output files
 be traced from this file alone. Negative and inconclusive results are included. Numbers are copied from the
 `results.json` files listed in each entry.
 
-> Last updated: 17 Dec 2026 (all phases done; final model §11 Step 35, camera helper §12, V10 / V11 §13–14)
+> Last updated: 25 Dec 2026. Version 1: §0–14 (final model §11 Step 35, camera helper §12, V10 / V11 §13–14).
+> Version 2: from §15 on (release 2.0.0: end of §23).
 
-## Final results (17 Dec 2026)
+## Final results of version 2.0.0 (25 Dec 2026)
+
+| Test (house simulation, no helper) | Stage 1 model | Version 2.0.0 |
+|---|---|---|
+| Main test: known and new rooms, trained and never-trained combinations | 85.8 % (1,372/1,600) | **95.5 %** (1,540/1,612) |
+| Hard groups: turning, look-alikes, lying objects, second task, swapped words, many objects, own stop | - | **91.9 %** (1,485/1,616) |
+
+Model: `v2_full2`, step 30,000, 22.8 M parameters. All groups, objects and failures are at the end of §23. Version 1 used another
+benchmark (LIBERO), so its numbers below cannot be compared with these.
+
+## Final results of version 1 (17 Dec 2026)
 
 | System | 40 tasks | LIBERO-90 | 9 held-out new object → place commands (report / decision starts) |
 |---|---|---|---|
@@ -2180,7 +2191,7 @@ Trained combinations 85.5 % (first target 85 %), new combinations 86.0 % (first 
 **Dashboard:** uses the new model (`outputs/v2_stage1/best.pt`, 22.8 M). New: a click on anything in the big picture shows its name above it ("not learned yet" or "part of the room" when the
 robot cannot use it). The name is drawn after the picture is made; a test checks that the picture of the model stays the same, pixel by pixel.
 
-**Found after the test: the policy never turns its hand (24 December).** The user reported in the dashboard that it cannot pick up the sponge.
+**Found after the test: the policy never turns its hand (24 December).** In the dashboard it could not pick up the sponge.
 
 - Sponge, turn needed below 30 degrees: 12/15 in the big test and 5/7 in 24 new scenes. 30 degrees or more: **0/21 and 0/17**.
 - Recorded runs (24 potato scenes): the hand comes down with the same angle error it began with (59 stays 59, -87 stays -87). The sum of the rotation actions is 0.00 at every look.
@@ -2192,7 +2203,7 @@ robot cannot use it). The name is drawn after the picture is made; a test checks
 - Effect on the big test: turn of 30 degrees or more 136/196 (69 %), below 1236/1404 (88 %). Mugs, bowls and most potatoes can be held at a wrong angle, a sponge cannot
   (7 cm wide, the open hand is about 1 cm wider).
 
-**"It keeps lifting the cup and putting it back on the plate" (user, room 1).** The picture shows a mug of the kitchen itself on the plate (handle visible in the hand camera); the cup of the task still stood
+**"It keeps lifting the cup and putting it back on the plate" (seen in the dashboard, room 1).** The picture shows a mug of the kitchen itself on the plate (handle visible in the hand camera); the cup of the task still stood
 behind the hand. So it took the wrong object, and the task was rightly not counted. In 48 recorded runs of "put the cup on the plate" (never trained): 45 solved, and only 1 put the cup down on the plate and lifted
 it again. But the policy has no "I am finished": the simulator ends a task when it is right, so no demo shows what to do afterwards.
 
@@ -2244,7 +2255,7 @@ Third run: a changed controller that takes back a tilt as soon as the arm can.
 - **The changed controller does not help:** of the same 49 tasks 16 solved instead of 15, all together 25 gained and 17 lost (p = 0.28). It is not used.
 - **Not a fault:** the hand outside the room camera's picture at the start: 16 of 19 solved.
 
-**Agreed with the user on 24 December:** fix the dashboard and the sentences, a short turning trial, 5,000 demos for the faults. The full training and the new big test need another yes.
+**Decision on 24 December:** fix the dashboard and the sentences, a short turning trial, 5,000 demos for the faults. The full training and the new big test come after that.
 
 **Why the hand never turned.** None of the five answers of the mixture head turns (largest turn command 0.03), so it is not a wrong choice between them. Only 2.5 % of the examples need a turn, and the absolute
 error counts how often something is wrong, not how much: "never turn" is its best answer. Changes (option `+turn`):
@@ -2283,7 +2294,7 @@ The reason, from the 283 turning examples in new rooms (models of step 4,000):
 - The teacher turns in the first 8 steps or so, when the hand is still far away and the object is small in both pictures. No demo in this check shows a hand that has moved for a while and still has to turn, so a missed turn is never made up for.
 - Next idea: the teacher first moves above the object and turns there, where the hand camera sees it from near. From now on the first look needs its own number.
 
-**Second turning trial: turn above the object (agreed with the user on 24 December).** 1,500 new demos, a short training, judged by driving. The full training still needs a yes.
+**Second turning trial: turn above the object (24 December).** 1,500 new demos, a short training, judged by driving, before the full training.
 
 - Teacher (`Expert(above=True)`, lesson `turn`, seeds from 5,000,000): first above the object, then turn, then down. In every second demo the hand arrives there turned by a random wrong angle (up to 60 degrees, this way is not learned),
   so neither the pose of the hand nor a turn that has begun tells the direction; only the picture does.
@@ -2313,7 +2324,7 @@ Final driving results (24 December). "Turn" is the first trial at step 8,000 (fi
 - **Why "above" is weaker in new rooms:** it stops in the middle of the turn (mean 31 of 58 degrees), with mugs and soap bottles whose models it does not know. The new demos have only 210 mugs and 165 soap bottles, and the many old turning
   examples were left out. With the sponge the angle is right in 26 of 26 tasks.
 - New rooms are a weak test for turning: they have no sponge, and stage 1 solves 90 % there without any turn.
-- Idea, not agreed yet: use both, the old far turns and the new demos, in one training.
+- Idea: use both, the old far turns and the new demos, in one training.
 - Driving tests: 100 tasks in known rooms and 60 in new rooms that need 30 degrees or more (seeds from 70,000), 200 normal tasks in new rooms (seeds from 50,000), the same for the stage 1 model and the first trial.
 
 **Salt and pepper shaker look the same.** Both models have the same shape as their partner; only the powder inside is a little darker (mean difference 11 to 13 of 255), and from above nothing can be seen. So a part of
@@ -2342,7 +2353,7 @@ Test with the stage 1 model: 14 rooms, 4 instructions in a row each, no crash; 3
 
 ### Search for the remaining faults, and the full training (night of 24 to 25 December 2026)
 
-Agreed on 25 December: look for more faults, fix what can be fixed with the 12 objects, all trainings and tests that this needs. The rooms of the final test stay unused.
+Plan for 25 December: look for more faults and fix what can be fixed with the 12 objects. The rooms of the final test stay unused.
 
 **Eight hard groups of tasks**, driven by the best model so far (first turning trial, step 8,000):
 
@@ -2448,3 +2459,47 @@ Failed tasks: 27.6 % (turn trial, step 8,000), 12.6 % (`v2_full1`), 7.2 % (step 
 79 failures of step 30,000: lifted but not put right 40, not lifted 19, wrong object 11 (60 before), arm tips 9. Weakest objects: soap bottle 121/141, pepper shaker 43/49, cup 75/85.
 These groups were used to find faults and to choose the step, so this is not the final score. The big test (3,200 tasks) has not been run.
 Step 30,000 is now the model of the dashboard (`outputs/v2_full2/best.pt`); four instructions given to the running dashboard were solved.
+
+
+**Big test of `v2_full2`, step 30,000** (25 Dec 2026, 3,228 tasks, seeds 10,000 to 34,999, never used to choose anything in this round):
+
+| Group | Stage 1 model | `v2_full2` | 95 % range |
+|---|---|---|---|
+| A: known rooms, trained combinations | 79.2 % | 382/404 = 94.6 % | 91.9 to 96.4 |
+| B: new rooms, trained combinations | 91.8 % | 388/402 = 96.5 % | 94.2 to 97.9 |
+| C: known rooms, never-trained combinations | 86.0 % | 380/403 = 94.3 % | 91.6 to 96.2 |
+| D: new rooms, never-trained combinations | 86.0 % | 390/403 = 96.8 % | 94.6 to 98.1 |
+| **A to D** | **85.8 %** | **1540/1612 = 95.5 %** | |
+| Turn of 30 degrees or more | - | 193/200 = 96.5 % | 93.0 to 98.3 |
+| Many objects | - | 195/205 = 95.1 % | 91.3 to 97.3 |
+| Look-alikes | - | 186/201 = 92.5 % | 88.1 to 95.4 |
+| Lying objects | - | 184/201 = 91.5 % | 86.9 to 94.7 |
+| Ends the task itself (right 182 of 193 when it said done) | - | 185/203 = 91.1 % | 86.4 to 94.3 |
+| "Next to", never trained, new rooms | - | 184/202 = 91.1 % | 86.4 to 94.3 |
+| Second task on the same table | - | 181/204 = 88.7 % | 83.7 to 92.4 |
+| Swapped pairs | - | 177/200 = 88.5 % | 83.3 to 92.2 |
+| **Hard groups** | - | **1485/1616 = 91.9 %** | |
+| **Everything** | - | **3025/3228 = 93.7 %** | |
+
+On the 1,600 tasks that both models did (same seeds, same scenes): 1,372 before, 1,528 now; 196 fixed, 40 newly failed. Sponge 33 to 92 %, potato 74 to 97 %, cup 80 to 95 %, "next to" 74 to 92 %; salt shaker 89 to 86 % (36 tasks), pepper shaker 88 to 86 % (50 tasks).
+203 failures: lifted but not put right 83, not lifted 64, arm tips 30, wrong object 26. Rooms 26 to 30 of each kind are still unused.
+
+The same 3,228 tasks by task, object and room (the known rooms hold more of the hard tasks, so do not compare them directly with the new ones):
+
+| Task | Solved | | Object to pick up | Solved | | Room | Known | New |
+|---|---|---|---|---|---|---|---|---|
+| in | 664/680 (97.6 %) | | tomato | 534/548 (97.4 %) | | kitchens | 482/523 (92.2 %) | 435/462 (94.2 %) |
+| pick up | 615/640 (96.1 %) | | potato | 393/411 (95.6 %) | | living rooms | 483/519 (93.1 %) | 453/465 (97.4 %) |
+| on | 630/674 (93.5 %) | | mug | 235/246 (95.5 %) | | bedrooms | 439/473 (92.8 %) | 375/399 (94.0 %) |
+| next to | 1116/1234 (90.4 %) | | egg | 327/343 (95.3 %) | | bathrooms | 279/298 (93.6 %) | 79/89 (88.8 %) |
+| | | | apple | 433/457 (94.7 %) | | all | 1683/1813 (92.8 %) | 1342/1415 (94.8 %) |
+| | | | sponge | 102/109 (93.6 %) | | | | |
+| | | | salt shaker | 127/136 (93.4 %) | | | | |
+| | | | cup | 302/327 (92.4 %) | | | | |
+| | | | bowl | 141/153 (92.2 %) | | | | |
+| | | | pepper shaker | 152/169 (89.9 %) | | | | |
+| | | | soap bottle | 279/329 (84.8 %) | | | | |
+
+A solved task takes 4.2 seconds of robot time (median). In 247 of the 3,025 solved tasks the arm touched something on the way.
+
+This model is release 2.0.0.

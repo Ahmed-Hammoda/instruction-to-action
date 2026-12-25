@@ -4,13 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ita"
-version = "1.0.0"
+version = "2.0.0"
 license = { text = "MIT" }
-description = "From Instruction to Action: language-conditioned Transformer policy for robot manipulation on LIBERO (CS495)"
+description = "From Instruction to Action: a language-conditioned Transformer policy that moves a simulated robot arm in house rooms"
 requires-python = ">=3.10"
 
 [tool.setuptools.packages.find]
 include = ["ita*"]
+
+[tool.setuptools.package-data]
+ita_policy = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
