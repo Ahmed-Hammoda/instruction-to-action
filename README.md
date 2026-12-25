@@ -54,7 +54,7 @@ benchmark, so its numbers cannot be compared with these.
 ## How it works
 
 <p align="center">
-  <img src="docs/figures/v2-architecture.svg" alt="Architecture: frozen text and picture encoders, Transformer encoder and decoder, mixture head, stop output" width="100%">
+  <img src="docs/figures/v2-runtime-architecture.svg" alt="Runtime architecture: the sentence, three pictures and the hand state go through frozen encoders into a Transformer with a mixture head; 8 of 16 actions are done in the house simulation, then it looks again; a separate output stops the robot when the task is finished" width="100%">
 </p>
 
 | Part | Choice |
