@@ -3,6 +3,8 @@
 All vision encoders see 16 x 20 patches, so they can be compared fairly. Each 2 x 2 patches become one point
 without losing detail: the four vectors are put behind each other.
 """
+import re
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -49,8 +51,24 @@ class Eyes(nn.Module):
         return torch.cat(out, -1)
 
 
+TASK = re.compile(r"(?:pick up|lift|grab|take|put|place|move) the (.+?)(?: (?:and put it )?(on|in|next to|beside) the (.+))?")
+
+
+def take_apart(command: str):
+    """A sentence of ita_sim/tasks.py -> wanted object, what to do, place ("" when there is none)."""
+    m = TASK.fullmatch(command.lower().strip())
+    if m is None:
+        raise ValueError(f"cannot take apart: {command}")
+    return m[1], {None: "pick up", "beside": "next to"}.get(m[2], m[2]), m[3] or ""
+
+
 class Reader:
-    """Commands -> (vectors, keep). The same few commands come back all the time, so results are remembered."""
+    """Commands -> (vectors, keep). The same few commands come back all the time, so results are remembered.
+
+    apart: the wanted object, what to do and the place are read one by one, and three more numbers per vector say which of
+    them it belongs to. In a whole sentence the vectors are mixed; a policy that saw "the apple next to the egg" but never
+    "the egg next to the apple" then takes the apple both times.
+    """
 
     def __init__(self, device="cpu"):
         from transformers import AutoTokenizer, SiglipTextModel
@@ -65,10 +83,16 @@ class Reader:
         r = self.net(input_ids=ids.to(self.device))
         return torch.cat([r.pooler_output, r.last_hidden_state[0, :n]]).float()            # summary first, then words
 
-    def __call__(self, texts):
-        for t in set(texts) - self.known.keys():
-            self.known[t] = self._read(t)
-        rows = [self.known[t] for t in texts]
+    def _apart(self, command):
+        a, do, b = take_apart(command)
+        rows = [(i, self._read(t)) for i, t in enumerate((f"the {a}", do, f"the {b}" if b else "")) if t]
+        return torch.cat([torch.cat([r, nn.functional.one_hot(torch.full((len(r),), i), 3).to(r)], 1) for i, r in rows])
+
+    def __call__(self, texts, apart: bool = False):
+        for t in set(texts):
+            if (t, apart) not in self.known:
+                self.known[t, apart] = self._apart(t) if apart else self._read(t)
+        rows = [self.known[t, apart] for t in texts]
         words = nn.utils.rnn.pad_sequence(rows, batch_first=True)
         n = torch.tensor([len(r) for r in rows], device=self.device)
         return words, torch.arange(words.shape[1], device=self.device)[None] < n[:, None]

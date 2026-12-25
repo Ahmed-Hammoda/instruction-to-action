@@ -1,4 +1,5 @@
 """Put a room, the robot, a camera and our own objects together into one MuJoCo model."""
+import itertools
 from dataclasses import dataclass
 
 import mujoco
@@ -25,6 +26,7 @@ class Placed:
     xy: np.ndarray
     yaw: float
     stretch: float = 1.0      # small random change of size
+    lying: bool = False       # starts on its side
     body: int = -1            # filled in after compiling
     qadr: int = -1
 
@@ -42,6 +44,8 @@ class Placed:
 
     @property
     def radius(self):
+        if self.lying:
+            return float(np.hypot(self.size[2], self.size[:2].min()) / 2)
         return self.item.radius * self.stretch
 
 
@@ -57,7 +61,8 @@ def _resize(spec, s):
 
 
 class Scene:
-    def __init__(self, room_map: RoomMap, spot: Spot, placed: list[Placed], image_size=(240, 320)):
+    def __init__(self, room_map: RoomMap, spot: Spot, placed: list[Placed], image_size=(240, 320), gone=()):
+        """gone: kinds of objects that are taken out of the room, besides those that are placed."""
         self.room, self.spot, self.placed = room_map.room, spot, placed
         spec = mujoco.MjSpec.from_file(str(assets.room_xml(self.room)))
         spec.visual.global_.offheight = max(image_size[0], 480)
@@ -65,7 +70,7 @@ class Scene:
 
         # the room must not hold a second object that fits the command
         info = assets.room_objects(self.room)
-        used = {p.word for p in placed}
+        used = {p.word for p in placed} | set(gone)
         for b in list(spec.worldbody.bodies):
             o = info.get(b.name)
             if o and not o["is_static"] and ROOM_WORDS.get(o["category"]) in used:
@@ -119,6 +124,14 @@ class Scene:
                 d.qpos[m.jnt_qposadr[j]:m.jnt_qposadr[j] + len(q)] = q
         for p in placed:
             R = rot_z(p.yaw)
+            if p.lying:
+                R = R @ np.array([[1.0, 0, 0], [0, 0, -1], [0, 1, 0]])
+                k = p.item.scale * p.stretch
+                box = np.array([[x, y, z] for x, y, z in itertools.product(*zip(p.item.lo, p.item.hi))]) * k @ R.T
+                quat = np.zeros(4)
+                mujoco.mju_mat2Quat(quat, (R @ UPRIGHT).ravel())
+                d.qpos[p.qadr:p.qadr + 7] = [*(np.array([*p.xy, spot.height + 0.004]) - [*box.mean(0)[:2], box[:, 2].min()]), *quat]
+                continue
             c = p.item.centre * p.stretch
             low = p.item.lo[2] * p.item.scale * p.stretch
             pos = np.array([*p.xy, spot.height - low + 0.004]) - R @ np.array([c[0], c[1], 0])

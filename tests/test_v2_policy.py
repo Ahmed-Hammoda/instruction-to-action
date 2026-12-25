@@ -1,4 +1,5 @@
 """Tests of the v2 policy. They need no downloads: the encoders are replaced by random vectors."""
+import importlib.util
 from contextlib import nullcontext
 
 import numpy as np
@@ -9,9 +10,10 @@ torch = pytest.importorskip("torch")
 from ita_policy import SIZES, Policy, PolicyConfig  # noqa: E402
 from ita_policy.agent import part_to_do  # noqa: E402
 from ita_policy.change import shift_and_zoom  # noqa: E402
-from ita_policy.data import Demos, Order, long_waits, valid_steps  # noqa: E402
+from ita_policy.data import Demos, Order, long_waits, missing_turn, valid_steps  # noqa: E402
 from ita_policy.encoders import TEXT_WIDTH, VISION_WIDTH  # noqa: E402
 from ita_policy.held_out import HELD_OUT, choose_words  # noqa: E402
+from ita_policy.heads import miss  # noqa: E402
 from ita_policy.learner import Learner  # noqa: E402
 from ita_policy.model import BACK, look_back, point_rays  # noqa: E402
 
@@ -71,6 +73,44 @@ def test_memory_and_close_look(extra, tmp_path):
     assert torch.equal(a, Policy.from_file(tmp_path / "x.pt").act(o)[0])
 
 
+def test_a_rare_turn_is_not_ignored():
+    """One of ten equal pictures needs a turn: the absolute error answers "never", the square answers a little."""
+    x = torch.zeros(10, 7)
+    x[0, 5] = x[0, 0] = 6.0
+    for turn, low, high in ((False, -0.1, 0.1), (True, 0.4, 0.8)):
+        a = torch.zeros(7, requires_grad=True)
+        opt = torch.optim.SGD([a], 0.1)
+        for _ in range(800):
+            opt.zero_grad()
+            miss(a.expand(10, 7), x, turn).mean(0).sum().backward()
+            opt.step()
+        a = a.detach()
+        assert low < float(a[5]) < high and abs(float(a[0])) < 0.15          # moving is learned as before
+
+
+def test_the_angle_that_is_still_missing():
+    def hand(deg):
+        c, s = np.cos(np.radians(deg)), np.sin(np.radians(deg))
+        return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]]) @ np.diag([1, -1, -1.0])            # it points down
+    turn = missing_turn(np.stack([hand(a) for a in (0, 20, 50, 50, 50, 10, -30)]), np.array([0, 0, 0, 1, 1, 0, 0]) > 0, np.array([0] * 5 + [1] * 2))
+    assert np.allclose(np.degrees(turn), [50, 30, 0, 0, 0, -40, 0], atol=1e-3)
+
+
+def test_learning_to_turn_can_begin_with_an_older_model(tmp_path):
+    o, actions, valid, points = fake()
+    old = Policy(PolicyConfig(**SMALL, head="mixture", memory=True))
+    torch.save(dict(policy=old.state_for_file()), tmp_path / "old.pt")
+    x = Learner(PolicyConfig(**SMALL, head="mixture", memory=True, turn=True), tmp_path / "new", (torch.zeros(7), torch.ones(7)), Settings, "cpu", tmp_path / "old.pt")
+    assert all(torch.equal(v, x.net.state_dict()[k]) and torch.equal(v, x.ema.state_dict()[k]) for k, v in old.state_dict().items())
+    b = dict(actions=actions, valid=valid, points=points, turn=torch.tensor([0.0, 1.0, -0.5, 0.2]))
+    first = [x.learn(o, b, nullcontext()), float(x.sums["angle"])][1]
+    for _ in range(60):
+        x.learn(o, b, nullcontext())
+    assert float(x.net.losses(o, actions, valid, points, b["turn"])["angle"]) < 0.3 * first
+    with pytest.raises(AssertionError):
+        Learner(PolicyConfig(**SMALL, head="mixture"), tmp_path / "other", (torch.zeros(7), torch.ones(7)), Settings, "cpu", tmp_path / "old.pt")
+
+
 def test_memory_can_be_hidden():
     o, *_ = fake()
     net = Policy(PolicyConfig(**SMALL, memory=True, forget=1.0)).train()
@@ -84,6 +124,109 @@ def test_look_back_is_the_same_in_training_and_on_the_robot():
     for t in (0, 3, 30, 90):
         assert np.array_equal(look_back(whole, t), look_back(whole[:t + 1][-64:], min(t, 63)))
     assert np.array_equal(look_back(whole, 53, 50)[:, 0], whole[[50] * 6, 0])     # never into the demo before
+
+
+def test_turns_far_away_are_left_out_and_begins_are_found(tmp_path):
+    import json
+    angle, turn = np.r_[np.zeros(6), 0, 15, 30, 45, 60, 60], np.r_[np.zeros(6), [0.6] * 4, 0, 0]          # waits 6 steps, turns by 60 degrees
+    c, s, o = np.cos(np.radians(angle)), np.sin(np.radians(angle)), np.zeros(12)
+    rot, act = np.stack([c, s, o, s, -c, o, o, o, o - 1], 1).reshape(12, 3, 3), np.full((12, 7), 0.1)
+    act[:, 5], act[:, 6] = turn, np.r_[-np.ones(11), 1]
+    N, metas = 24, [dict(seed=1, format=5, lesson="turn"), dict(seed=2, format=5)]
+    (tmp_path / "pictures.bin").write_bytes(b"x")
+    np.savez(tmp_path / "steps.npz", hand_rot=np.r_[rot, rot], action=np.r_[act, act], grip=np.zeros(N), learn=np.ones(N, bool), pushed=np.zeros(N, bool),
+             start=np.zeros(2 * N + 1, int), first=np.array([0, 12, 24]), demo=np.repeat([0, 1], 12), metas=json.dumps(metas),
+             **{k: np.zeros((N, 3)) for k in ("hand_pos", "target_pos", "dest_pos", "wrist_cam_pos")}, wrist_cam_rot=np.zeros((N, 3, 3)))
+    d, only_near = Demos(tmp_path, "all"), Demos(tmp_path, "all", early_turns=0, turns=3)
+    assert len(d) == 24 and d.turning.tolist() == [0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    assert d.beginning.tolist() == [0, 1, 2, 3, 4, 5, 6, 12, 13, 14, 15, 16, 17, 18]
+    assert only_near.different == 12 + 3 and only_near.steps[12:15].tolist() == [21, 22, 23]                # less than 20 degrees to go
+    assert len(only_near) == 15 + 2 * 9 and max(only_near.turning) < 9
+    both = Demos([tmp_path, tmp_path], "all", early_turns=2, turns=5, repeat=[1, 3])
+    count = np.bincount(both.steps, minlength=48)
+    assert count[:12].tolist() == [5] * 9 + [1] * 3 and count[12:24].tolist() == [2] * 9 + [1] * 3 and (count[24:] == count[:24] + 2).all()
+
+
+def test_questions_about_other_objects(tmp_path):
+    """Three demos on tables with apple, egg and plate; one of them has saved the way of all objects."""
+    import json
+    N, steps, place = 60, 20, np.arange(9.0).reshape(3, 3)
+    metas = [dict(seed=1, format=5, words=["apple", "plate", "on"], command="put the apple on the plate"),
+             dict(seed=2, format=5, words=["egg", None, ""], command="take the egg"),
+             dict(seed=3, format=5, words=["egg", "plate", "on"], command="put the egg on the plate", hold=8, objects=["egg", "plate", "apple"], pixels=[90, 90, 90])]
+    for f, m in (("a", metas[:2]), ("b", metas[2:])):
+        n = steps * len(m)
+        (tmp_path / f).mkdir()
+        (tmp_path / f / "pictures.bin").write_bytes(b"x")
+        target, dest = (np.r_[np.tile(place[0], (20, 1)), np.tile(place[2], (20, 1))], np.r_[np.tile(place[1], (20, 1)), np.full((20, 3), np.nan)]) if f == "a" else (np.tile(place[0], (20, 1)), np.tile(place[1], (20, 1)))
+        np.savez(tmp_path / f / "steps.npz", hand_rot=np.tile(np.eye(3), (n, 1, 1)), action=np.full((n, 7), 0.1), grip=np.zeros(n), learn=np.ones(n, bool), pushed=np.zeros(n, bool),
+                 start=np.zeros(2 * n + 1, int), first=np.arange(0, n + 1, 20), demo=np.repeat(np.arange(len(m)), 20), metas=json.dumps(m), target_pos=target, dest_pos=dest,
+                 hand_pos=np.zeros((n, 3)), wrist_cam_pos=np.zeros((n, 3)), wrist_cam_rot=np.zeros((n, 3, 3)),
+                 **({} if f == "a" else dict(all_pos=np.stack([np.full((9, 3), 100.0 + t) for t in range(20)]))))
+    rows = [dict(seed=1, ok=True, words=["apple", "plate", "egg"], at=place.tolist(), pixels=[90, 90, 90]),
+            dict(seed=2, ok=True, words=["egg", "apple"], at=place[[2, 0]].tolist(), pixels=[90, 10]), dict(seed=2, ok=False)]
+    (tmp_path / "o.jsonl").write_text("\n".join(map(json.dumps, rows)))
+    d = Demos([tmp_path / "a", tmp_path / "b"], "all", objects=tmp_path / "o.jsonl")
+    assert len(d) == N and d.z["finished"][:20].tolist() == [0] * 15 + [-1] + [1] * 4 and d.z["finished"][40:].tolist() == [0] * 12 + [-1] + [1] * 7
+    asked = {}
+    for i in range(3 * N):
+        t = i % N
+        text, p = d._ask(t, t, d.z["demo"][t])
+        asked.setdefault(d.z["demo"][t], set()).add(text)
+        if text == "take the egg" and t < 20:
+            assert np.array_equal(p[0], place[2]) and np.isnan(p[1]).all()
+        if text == "put the egg on the plate" and t < 20:
+            assert np.array_equal(p, place[[2, 1]])
+        if t >= 40:
+            assert p[0, 0] == 100 + t - 40                                          # where it is at this step
+    assert asked[0] == {"take the egg", "put the egg on the plate"}                 # never its own sentence
+    assert asked[1] == {"take the egg"}                                             # nobody can see the apple, so only its own is left
+    assert asked[2] == {"take the egg", "put the apple on the plate"}
+
+
+def test_the_end_of_a_task_and_other_objects_can_be_learned(tmp_path):
+    o, actions, valid, points = fake()
+    x = Learner(PolicyConfig(**SMALL, head="mixture", memory=True, turn=True, finish=True), tmp_path, (torch.zeros(7), torch.ones(7)), Settings, "cpu")
+    other = torch.randn_like(o["words"]), o["keep"], points.flip(0).clone()
+    b = dict(actions=actions, valid=valid, points=points, turn=torch.zeros(4), finished=torch.tensor([1.0, 0, -1, 0]), ask_for=other)
+    first = [x.learn(o, b, nullcontext()), {k: float(v) for k, v in x.sums.items()}][1]
+    for _ in range(150):
+        x.learn(o, b, nullcontext())
+    now = x.net.losses(o, actions, valid, points, b["turn"], b["finished"], b["ask_for"])
+    assert now["over"] < 0.3 * first["over"] and now["ask"] < 0.5 * first["ask"] and now["find"] < 0.5 * first["find"]
+    over = x.net.eval().act(o, over=True)[2]
+    assert over[0] > 0.5 > over[1] and len(x.net.act(o)) == 2
+
+
+def test_object_and_place_are_read_apart(tmp_path):
+    from ita_policy.encoders import Reader, take_apart
+    assert take_apart("move the salt shaker next to the pepper shaker") == ("salt shaker", "next to", "pepper shaker")
+    assert take_apart("place the egg beside the apple") == ("egg", "next to", "apple")
+    assert take_apart("pick up the cup and put it on the plate") == ("cup", "on", "plate")
+    assert take_apart("pick up the soap bottle") == ("soap bottle", "pick up", "") and take_apart("take the egg")[0] == "egg"
+    with pytest.raises(ValueError):
+        take_apart("what is this")
+    if importlib.util.find_spec("mujoco"):
+        from ita_policy.understand import all_instructions
+        for r in all_instructions():
+            assert take_apart(r["instruction"]) == (r["object"], r["task"], r["place"])
+
+    r = Reader.__new__(Reader)                                         # without the big text model
+    r.device, r.known, read = "cpu", {}, []
+    r._read = lambda text: read.append(text) or torch.full((len(text.split()) + 1, TEXT_WIDTH), float(len(text)))
+    words, keep = r(["put the egg next to the apple", "lift the apple"], apart=True)
+    assert set(read) == {"the egg", "next to", "the apple", "pick up"} and words.shape == (2, 9, TEXT_WIDTH + 3)
+    assert keep.sum(1).tolist() == [9, 6] and words[0, :, TEXT_WIDTH:].argmax(1).tolist() == [0] * 3 + [1] * 3 + [2] * 3
+    assert r(["lift the apple"])[0].shape == (1, 4, TEXT_WIDTH)          # the whole sentence is still another thing
+
+    o, actions, valid, points = fake()                                 # an older model can go on with it, and the marks count
+    old = Learner(PolicyConfig(**SMALL), tmp_path / "old", (torch.zeros(7), torch.ones(7)), Settings, "cpu")
+    torch.save(dict(policy=old.net.state_for_file()), tmp_path / "old.pt")
+    x = Learner(PolicyConfig(**SMALL, apart=True), tmp_path / "new", (torch.zeros(7), torch.ones(7)), Settings, "cpu", tmp_path / "old.pt")
+    mark = torch.nn.functional.one_hot(torch.arange(9) % 3, 3).float().expand(4, -1, -1)
+    net = x.net.eval()
+    a, b = (net.encode(dict(o, words=torch.cat([o["words"], m], -1)))[2] for m in (mark, mark.flip(-1)))
+    assert not torch.allclose(a, b, atol=1e-5)
 
 
 def test_two_packed_folders_are_like_one(tmp_path):
@@ -113,6 +256,9 @@ def test_two_packed_folders_are_like_one(tmp_path):
                  metas=json.dumps([dict(seed=s, format=v, miss=m, words=["egg", "", ""], command=str(s), steps=12) for s, v, m in metas]))
     d = Demos(folders, "all")
     assert len(d) == 24 and [d[i]["command"] for i in (0, 11, 12, 23)] == ["1", "1", "3", "3"]      # the old miss is left out
+    more = Demos(folders, "all", turns=3)                                                         # turning examples come three times
+    assert len(more) == 24 + 2 * len(d.turning) and set(more.steps[24:]) == set(d.steps[d.turning])
+    assert torch.equal(more.action_scale()[0], d.action_scale()[0])
     alone = Demos(folders[1], "all")
     for i in (0, 5, 11):
         for k, v in alone[i].items():

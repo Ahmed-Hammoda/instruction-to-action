@@ -12,6 +12,16 @@ import torch.nn as nn
 from ita_policy.blocks import waves
 
 
+def miss(a, x, turn: bool):
+    """How wrong the actions a are, per number. Absolute error, except for the three turning directions with turn=True.
+
+    Only 1 of 40 examples needs a turn. The absolute error counts how often something is wrong, so "never turn" was the
+    best answer and the hand never turned. The square counts how much is wrong, and a missed turn is a big mistake.
+    """
+    e = (a - x).abs()
+    return torch.cat([e[..., :3], (e[..., 3:6] / 3) ** 2, e[..., 6:]], -1) if turn else e
+
+
 def mean_valid(err, valid):
     """err (B, H), valid (B, H): mean over the steps that count."""
     return (err * valid).sum() / valid.sum().clamp(min=1)
@@ -20,6 +30,7 @@ def mean_valid(err, valid):
 class Regression(nn.Module):
     def __init__(self, c):
         super().__init__()
+        self.turn = c.turn
         self.queries = nn.Parameter(torch.randn(c.horizon, c.width) * 0.02)
         self.out = nn.Linear(c.width, c.actions)
 
@@ -27,7 +38,7 @@ class Regression(nn.Module):
         return self.out(decode(self.queries.expand(n, -1, -1)))
 
     def loss(self, decode, x, valid):
-        return mean_valid((self.sample(decode, len(x)) - x).abs().mean(-1), valid)
+        return mean_valid(miss(self.sample(decode, len(x)), x, self.turn).mean(-1), valid)
 
 
 class Flow(nn.Module):
@@ -62,7 +73,7 @@ class Flow(nn.Module):
 class Mixture(nn.Module):
     def __init__(self, c, soft: float = 0.05):
         super().__init__()
-        self.soft, self.modes = soft, c.modes
+        self.soft, self.modes, self.turn = soft, c.modes, c.turn
         self.queries = nn.Parameter(torch.randn(c.horizon, c.width) * 0.02)
         self.out = nn.Linear(c.width, c.modes * c.actions)
         self.score = nn.Linear(c.width, c.modes)
@@ -73,7 +84,7 @@ class Mixture(nn.Module):
 
     def loss(self, decode, x, valid):
         a, score = self.answers(decode, len(x))                             # (B, H, K, A), (B, K)
-        err = (a - x[:, :, None]).abs().mean(-1)                            # (B, H, K)
+        err = miss(a, x[:, :, None], self.turn).mean(-1)                    # (B, H, K)
         err = (err * valid[..., None]).sum(1) / valid.sum(1, keepdim=True).clamp(min=1)
         return -self.soft * torch.logsumexp(score - err / self.soft, -1).mean()
 

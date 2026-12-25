@@ -30,6 +30,8 @@ def robot_xml() -> Path:
 # ---------------------------------------------------------------- rooms
 # Tried 8 times each without one valid scene: no free surface, or too small for the robot (mostly bathrooms).
 NO_PLACE = {309, 404, 408, 409, 413, 418, 419, 420}
+# The same is true for these new rooms. They stay in the lists, or every test seed would get another room.
+TOO_SMALL = {421, 422, 424, 425}
 
 
 def room_xml(room: int) -> Path:
@@ -86,6 +88,8 @@ KINDS = {k.word: k for k in [
     Kind("bowl", "Bowl", 0.25, grasp="rim", holds="in", grab=0.035),
     Kind("plate", "Plate", 0.45, grasp="none", holds="on"),
 ]}
+# Same shape, only the powder inside is a little darker, and from above there is no difference at all.
+SAME_LOOK = {"salt shaker": "pepper shaker", "pepper shaker": "salt shaker"}
 # the rooms' own objects use other category names
 ROOM_WORDS = {"Apple": "apple", "Tomato": "tomato", "Potato": "potato", "Egg": "egg", "Mug": "mug",
               "Cup": "cup", "SoapBottle": "soap bottle", "SaltShaker": "salt shaker",

@@ -46,8 +46,14 @@ class HouseEnv:
 
     # ------------------------------------------------------------ building a scene
     def reset(self, seed: int, room: int | None = None, skill: str | None = None,
-              words: tuple | None = None, tries: int = 25) -> dict:
-        """words = (target, destination or None, relation) asks for one exact task, e.g. ("egg", "bowl", "in")."""
+              words: tuple | None = None, tries: int = 25, extra=(), lift=(), lying=(), fill=None,
+              clear=False) -> dict:
+        """words = (target, destination or None, relation) asks for one exact task, e.g. ("egg", "bowl", "in").
+
+        For the scenes of lessons.py. extra: these must be on the table too, and in view. lift: it must be possible to
+        lift these as well. lying: these lie on their side. fill = (fewest, most) other objects. clear: nothing is there
+        that looks the same as one of the asked objects (assets.SAME_LOOK).
+        """
         rng = np.random.default_rng(seed)
         self.rejected = []
         if words:
@@ -55,31 +61,33 @@ class HouseEnv:
         skill = skill or str(rng.choice(self.cfg.skills))
         words = words or tasks.sample_words(rng, skill, self.words, self.can_pick)            # fixed, so hard scenes do not change the mix
         for _ in range(tries):
-            why = self._try_scene(rng, room or int(rng.choice(self.rooms)), skill, *words)
+            why = self._try_scene(rng, room or int(rng.choice(self.rooms)), skill, *words, extra, lift, lying, fill, clear)
             if why is None:
                 self.steps, self.held, self.hits, self.path = 0, 0, [], []
                 return self.observe()
             self.rejected.append(why)
         raise SceneError(f"seed {seed}: no valid scene, reasons {self.rejected}")
 
-    def _try_scene(self, rng, room, skill, a, b, relation):
+    def _try_scene(self, rng, room, skill, a, b, relation, extra=(), lift=(), lying=(), fill=None, clear=False):
         """Build one random scene. Returns None when it is good, else the reason it is not."""
         if room not in self._maps:
             self._maps[room] = RoomMap(room)
         spot = self._maps[room].sample_spot(rng)
         if spot is None:
             return f"room {room}: no free surface"
-        words = [a] + ([b] if b else [])
+        words = [a] + ([b] if b else []) + list(extra)
         needed = len(words)
-        rest = [w for w in sorted(self.words) if w not in words]
-        n = min(int(rng.integers(0, self.cfg.max_extra + 1)), len(rest))
+        gone = {assets.SAME_LOOK[w] for w in words if clear and w in assets.SAME_LOOK}
+        rest = [w for w in sorted(self.words) if w not in words and w not in gone]
+        fewest, most = fill or (0, self.cfg.max_extra)
+        n = min(int(rng.integers(fewest, most + 1)), len(rest))
         words += [str(w) for w in rng.choice(rest, n, replace=False)]
-        placed = self._lay_out(rng, spot, words, needed, relation)
-        if placed is None:
+        placed = self._lay_out(rng, spot, words, needed, relation, {a, *lift}, lying)
+        if placed is None or (fill and len(placed) < needed + 3):
             return "objects do not fit"
 
         self._close_renderers()
-        self.scene = s = Scene(self._maps[room], spot, placed, self.cfg.image_size)
+        self.scene = s = Scene(self._maps[room], spot, placed, self.cfg.image_size, gone)
         self.arm = SimFranka(s.m, s.d, self.kin)
         q = HOME + rng.normal(0, 0.03, 7)
         s.d.qpos[self.arm.jq] = q
@@ -91,7 +99,7 @@ class HouseEnv:
             return "wall between robot and surface"
         mujoco.mj_step(s.m, s.d, 300)
         for p in placed:
-            if s.tilt(p) > 12 or np.linalg.norm(s.centre(p)[:2] - p.xy) > 0.03:
+            if not (70 < s.tilt(p) < 110 if p.lying else s.tilt(p) <= 12) or np.linalg.norm(s.centre(p)[:2] - p.xy) > 0.03:
                 return f"{p.word} fell or rolled"
         vary_look(s, rng, self.cfg.look)
         if not place_camera(s, rng, placed[:needed], self._count_pixels):
@@ -102,17 +110,18 @@ class HouseEnv:
         self.task.begin(s)
         return "already done" if self.task.done(s) else None
 
-    def _lay_out(self, rng, spot, words, needed, relation):
-        """Random places for the objects on the free surface. Extras are left out when they do not fit."""
+    def _lay_out(self, rng, spot, words, needed, relation, lift, lying=()):
+        """Random places for the objects on the free surface. Extras are left out when they do not fit.
+        lift: objects that will be picked up."""
         placed = []
         for k, w in enumerate(words):
-            pool = [i for i in assets.items(w, self.object_split) if k or i.graspable]      # k = 0 is the target
+            pool = [i for i in assets.items(w, self.object_split) if w not in lift or i.graspable]
             p = Placed(pool[rng.integers(len(pool))], np.zeros(2), float(rng.uniform(-np.pi, np.pi)),
-                       float(rng.uniform(0.92, 1.0)))
-            ok = spot.margin > p.radius + (0.025 if k == 0 else 0.0)      # room for the fingers
+                       float(rng.uniform(0.92, 1.0)), w in lying)
+            ok = spot.margin > p.radius + (0.025 if w in lift else 0.0)   # room for the fingers
             for i, o in enumerate(placed):
                 gap = 0.05
-                if i == 0 and k == 1 and relation == "next to":
+                if relation == "next to" and k < needed and 1 in (i, k):  # the place and everything that may go there
                     gap = tasks.NEXT_TO + 0.05                            # must not be solved from the start
                 ok &= np.linalg.norm(spot.cells - o.xy, axis=1) > p.radius + o.radius + gap
             if not ok.any():
@@ -145,6 +154,35 @@ class HouseEnv:
             if 0 <= r < 1 and not s.is_robot[gid[0]]:
                 return True
         return False
+
+    # ------------------------------------------------------------ one more task on the same table
+    def go_home(self, rng):
+        """The arm is back at its start, with open fingers; the table stays as it is."""
+        s, q = self.scene, HOME + rng.normal(0, 0.03, 7)
+        s.d.qpos[self.arm.jq] = q
+        s.d.qvel[:] = 0
+        self.arm.command(q, 0.0)
+        mujoco.mj_forward(s.m, s.d)
+        mujoco.mj_step(s.m, s.d, 300)
+        self.ctrl = HandController(self.arm, self.kin)
+
+    def give_task(self, words, rng=None, command: str = "") -> str | None:
+        """A new task with what is on the table now. Returns why that is not possible, or None when it is."""
+        s, (a, b, relation) = self.scene, words
+        here = {p.word: p for p in s.placed}
+        main = [here[w] for w in (a, b) if w]
+        s.placed = main + [p for p in s.placed if not any(p is x for x in main)]           # the target always comes first
+        for p in s.placed:
+            p.xy = s.centre(p)[:2].copy()
+        skill = "place" if b else "pick"
+        self.task = tasks.Task(skill, main[0], main[1] if b else None, relation, command or tasks.command(rng, skill, a, b, relation))
+        self.task.begin(s)
+        self.steps, self.held, self.hits, self.path = 0, 0, [], []
+        if min(self._count_pixels(main)) < 40:
+            return "the camera does not see it"
+        if self.task.done(s):
+            return "already done"
+        return "no free place" if relation == "next to" and not len(self.free_next_to(s.placed, s.spot)) else None
 
     # ------------------------------------------------------------ running
     def step(self, action):

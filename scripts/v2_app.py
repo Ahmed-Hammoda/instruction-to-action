@@ -1,7 +1,7 @@
 """The version 2 dashboard: choose a room, type an instruction, watch the robot do it live.
 
 Windows: double-click run_app_v2.bat (it starts this program in WSL and opens the page).
-By hand:  python scripts/v2_app.py --model outputs/v2_mixture/best.pt      then open http://localhost:8765
+By hand:  python scripts/v2_app.py --model outputs/v2_full2/best.pt      then open http://localhost:8765
 
 Three parts: this program serves the page (scripts/v2_app.html, only to this computer) and runs the simulator; the model
 runs in a second Python (--brain-python), because it may need another environment. The robot gets exactly what it got
@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import queue
+import re
 import socket
 import subprocess
 import sys
@@ -56,8 +57,8 @@ def brain(fd: int, model: str):
             obs, cams = pipe.recv()
         except EOFError:                                               # the dashboard was closed
             return
-        actions, found = agent.act([obs], [cams])
-        pipe.send((part_to_do(actions[0]), found[0]))
+        actions, found, over = agent.act([obs], [cams], over=True)
+        pipe.send((part_to_do(actions[0]), found[0], None if over is None else float(over[0])))
 
 
 # =========================================================================== what the page shows
@@ -116,6 +117,9 @@ class Robot:
         self.jobs, self.stop, self.busy, self.gate = queue.Queue(), threading.Event(), True, threading.Lock()
         self.view, self.speed, self.aim, self.turn = "free", 1.0, True, [0.0, 0.0, 1.0]
         self.envs, self.env, self.renderer, self.start, self.room = {}, None, None, None, None
+        self.made, self.used = None, False                             # how the scene was built; has the robot moved something?
+        self.click = self.named = None                                 # a click that waits, and the thing whose name is shown
+        self.over = None                       # how sure the model is that the task is done; None: it never learned that
         self.found, self.score = None, {k: [0, 0] for k in ("AA", "AB", "BA", "BB")}       # room, instruction; A = trained
         self.board.set(loading="Starting the simulator and the model", busy=True, view=self.view, speed=self.speed,
                        aim=self.aim, score=self.score)
@@ -132,6 +136,9 @@ class Robot:
             self.view = args[0]
             self.turn[:] = [0.0, 0.0, 1.0]
             self.board.set(view=self.view)
+            self.redraw()
+        elif cmd == "name":                                            # a click: 0 to 1 from the left, 0 to 1 from the top
+            self.click = float(args[0]), float(args[1])
             self.redraw()
         elif cmd == "speed":
             self.speed = min(8.0, max(0.25, float(args[0])))
@@ -186,7 +193,7 @@ class Robot:
         self.brain = Connection(ours.detach())
         from ita_sim import assets
         self.trained = set(assets.list_rooms("train"))
-        rooms = sorted(self.trained | set(assets.list_rooms("val")))   # the "test" rooms stay unseen until the final test
+        rooms = sorted((self.trained | set(assets.list_rooms("val"))) - assets.TOO_SMALL)      # the "test" rooms stay unseen until the final test
         if not rooms:
             raise FileNotFoundError("no rooms found, see scripts/v2_fetch_assets.py")
         self.board.set(rooms=[dict(id=r, group=KINDS_OF_ROOM[r // 100], number=r % 100, new=r not in self.trained) for r in rooms])
@@ -230,23 +237,44 @@ class Robot:
             except SceneError as e:
                 print(e, flush=True)
                 continue
+            self.made = room, some, seed
             self.take(env, room)
             return True
         return False
 
+    def build_or_stay(self, room, words=None) -> bool:
+        """Like build, but when it is impossible the scene from before comes back just as it was."""
+        import mujoco
+        import numpy as np
+        old, s, kind, used, start = self.made, self.env.scene, mujoco.mjtState.mjSTATE_INTEGRATION, self.used, self.start
+        now = np.zeros(mujoco.mj_stateSize(s.m, kind))
+        mujoco.mj_getState(s.m, s.d, now, kind)
+        if self.build(room, words):
+            return True
+        env = self.house(old[0], old[1])
+        env.reset(old[2], room=old[0], words=old[1], tries=8)          # the same seed gives the same scene
+        self.take(env, old[0])
+        self.start, self.used, self.made = start, used, old
+        mujoco.mj_setState(env.scene.m, env.scene.d, now, kind)
+        mujoco.mj_forward(env.scene.m, env.scene.d)
+        self.draw()
+        self.look()
+        return False
+
     def take(self, env, room):
-        """Remember how the scene begins, so that every instruction starts from the same place."""
+        """Remember how the scene begins, for the button "Start over"."""
         import mujoco
         import numpy as np
         self.env, self.room, s = env, room, env.scene
         kind = mujoco.mjtState.mjSTATE_INTEGRATION
         self.start = np.zeros(mujoco.mj_stateSize(s.m, kind))
         mujoco.mj_getState(s.m, s.d, self.start, kind)
-        self.seen = [n >= 40 for n in env._count_pixels(s.placed)]
+        self.used = False
         s.m.vis.global_.offheight, s.m.vis.global_.offwidth = SIZE
         self.renderer = mujoco.Renderer(s.m, *SIZE)
         self.middle = np.array([*s.spot.cells.mean(0), s.spot.height + 0.08])
-        self.found, self.turn[:] = None, [0.0, 0.0, 1.0]
+        self.found = self.click = self.named = None
+        self.turn[:] = [0.0, 0.0, 1.0]
         self.board.set(room=room, table=[p.word for p in s.placed], task=None, phases=[], result=None)
         self.draw()
         self.look()
@@ -259,7 +287,51 @@ class Robot:
         mujoco.mj_setState(s.m, s.d, self.start, mujoco.mjtState.mjSTATE_INTEGRATION)
         mujoco.mj_forward(s.m, s.d)
         env.ctrl, env.steps, env.held, env.hits, self.found = HandController(env.arm, env.kin), 0, 0, [], None
-        env.path = []
+        env.path, self.used = [], False
+
+    def tidy(self):
+        """Between two instructions: put down what the hand still holds and bring the arm back to its start. The table stays
+        as it is. These movements are always the same and written by hand; the model has no part in them."""
+        import mujoco
+        import numpy as np
+
+        from ita_sim.robot import CONTROL_DT, HOME, HandController
+        env, s = self.env, self.env.scene
+        steps, next_at = round(CONTROL_DT / s.m.opt.timestep), time.time()
+
+        def move(dz=0.0, grip=None, q=None):
+            nonlocal next_at
+            if q is None:
+                env.ctrl.act([0, 0, dz, 0, 0, 0, env.ctrl.grip * 2 - 1 if grip is None else grip])
+            else:
+                env.arm.command(q, 0.0)
+            mujoco.mj_step(s.m, s.d, steps)
+            self.draw()
+            next_at = max(next_at + 0.066 / self.speed, time.time() - 0.1)
+            time.sleep(max(0.0, next_at - time.time()))
+
+        def rests():
+            """Does the thing in the hand touch something that is not the robot?"""
+            pairs = [(g, h) if s.is_robot[h] else (h, g) for g, h, _ in s.contacts() if s.is_robot[g] != s.is_robot[h]]
+            held = {int(s.root[s.m.geom_bodyid[g]]) for g, _ in pairs}
+            return not held or any(not s.is_robot[g] and not s.is_robot[h] and (s.root[s.m.geom_bodyid[g]] in held or s.root[s.m.geom_bodyid[h]] in held)
+                                   for g, h, _ in s.contacts())
+
+        if env.ctrl.grip > 0.5:
+            for _ in range(60):
+                if rests():
+                    break
+                move(-0.35)
+        for _ in range(5):
+            move(0.0, -1)
+        for _ in range(12):
+            move(0.4, -1)
+        q = env.arm.state().q.copy()
+        for k in range(1, 26):
+            move(q=q + (HOME - q) * (1 - np.cos(np.pi * k / 25)) / 2)
+        for _ in range(8):
+            move(q=HOME)
+        env.ctrl, env.steps, env.held, env.hits, env.path, self.found = HandController(env.arm, env.kin), 0, 0, [], [], None
 
     # ------------------------------------------------------------------ jobs
     def do_draw(self):
@@ -268,16 +340,14 @@ class Robot:
     def do_room(self, room):
         if room not in {r["id"] for r in self.board.state["rooms"]}:
             raise ValueError("there is no such room")
-        old = self.room
         self.board.set(wait="Moving to the room")
-        if not self.build(room):
-            self.board.say("I found no free place for objects in this room just now. Please try again.", "error")
-            self.build(old)
+        if not self.build_or_stay(room):
+            self.board.say("I found no free place for objects in that room just now, so I stay here. Please try again.", "error")
 
     def do_scene(self):
         self.board.set(wait="Making a new scene")
-        if not self.build(self.room):
-            raise RuntimeError("I found no other scene in this room just now. Press New scene to try again.")
+        if not self.build_or_stay(self.room):
+            self.board.say("I found no other scene in this room just now. Press New scene to try again.", "error")
 
     def do_again(self):
         self.restart()
@@ -297,51 +367,95 @@ class Robot:
         sentence = text.lower() if exact else m.sentence
         if not exact and sentence != text.lower().strip(" .!"):
             self.board.say(f"I understood: {sentence}", "info")
-        self.restart()
-        if not self.fits(m.words):
+        if m.note:
+            self.board.say(m.note, "info")
+        if self.used:
+            self.tidy()
+        why = self.why_not(m.words)
+        if why.startswith("It is already"):
+            self.board.set(task=None, phases=[], result=None)
+            self.board.say(why, "info")
+            return
+        if why:
             self.board.set(wait="Making a scene with " + " and ".join(f"the {w}" for w in m.words[:2] if w))
-            if not self.build(self.room, m.words):
-                self.board.say("I could not build a good scene for this in this room. Try again, or another room.", "error")
-                self.build(self.room)
+            if not self.build_or_stay(self.room, m.words):
+                self.board.say(f"I can't do this here: {why}. I also could not build a new scene for it in this room. "
+                               "Try again, or another room.", "error")
                 return
             self.board.set(wait="")
-            self.board.say("New scene, because this task was not possible with the objects on the table.", "info")
+            self.board.say(f"New scene, because {why}.", "info")
             if self.room not in self.trained and self.env.object_split == "train":
                 self.board.say("There is no new model of one of these objects, so all objects here are ones it knows.", "info")
         self.drive(m.words, sentence, m.trained)
 
     # ------------------------------------------------------------------ one task
-    def fits(self, words) -> bool:
-        """Can this task be done with what is on the table? The same demands as for the scenes of the tests."""
-        import numpy as np
-
-        from ita_sim.tasks import NEXT_TO
-        s = self.env.scene
-        here = {p.word: i for i, p in enumerate(s.placed)}
-        if any(w and (w not in here or not self.seen[here[w]]) for w in words[:2]):
-            return False
-        a = s.placed[here[words[0]]]
-        cell = np.argmin(np.linalg.norm(s.spot.cells - s.centre(a)[:2], axis=1))
-        if not a.item.graspable or s.spot.margin[cell] < a.radius + 0.01:
-            return False
-        if words[2] != "next to":
-            return True
-        b = s.placed[here[words[1]]]
-        gap = np.linalg.norm(s.centre(a)[:2] - s.centre(b)[:2]) - a.radius - b.radius
-        others = [p for p in s.placed if p is not a and p is not b]
-        return gap > NEXT_TO + 0.02 and len(self.env.free_next_to([a, b, *others], s.spot)) > 0
-
-    def drive(self, words, sentence, trained):
-        """Let the robot try. True or False, or None when it was stopped."""
+    def why_not(self, words) -> str:
+        """Why this task can't be done with what is on the table, or ""."""
         import numpy as np
 
         from ita_sim.tasks import NEXT_TO, Task
-        env, s = self.env, self.env.scene
+        s = self.env.scene
         here = {p.word: p for p in s.placed}
-        a, b = here[words[0]], here[words[1]] if words[1] else None
-        env.task = Task("place" if b else "pick", a, b, words[2], sentence)
-        env.task.begin(s)
-        z0 = [s.centre(p)[2] for p in s.placed]
+        for w in filter(None, words[:2]):
+            if w not in here:
+                return f"there is no {w} for me on this table"
+            if s.centre(here[w])[2] < s.spot.height - 0.02:
+                return f"the {w} is not on the table any more"
+        a, b, relation = here[words[0]], here[words[1]] if words[1] else None, words[2]
+        for p in s.placed:
+            p.xy = s.centre(p)[:2].copy()                              # it may have been moved since the scene was made
+        if b:
+            gap = np.linalg.norm(a.xy - b.xy) - a.radius - b.radius
+            test = Task("place", a, b, relation, "", s.z_range(a)[0])
+            if gap < NEXT_TO if relation == "next to" else test.done(s):
+                return f"It is already {relation} the {b.word}."
+        for p, n in zip((a, b), self.env._count_pixels([p for p in (a, b) if p])):
+            if n < 40:
+                return f"my camera does not see the {p.word}"
+        if not a.item.graspable:
+            return f"this {a.word} is too flat for my fingers"
+        if s.spot.margin[np.argmin(np.linalg.norm(s.spot.cells - a.xy, axis=1))] < 0.3 * a.radius:
+            return f"the {a.word} is too close to the edge"        # the tests ask for more room; here it may try
+        if relation == "next to":
+            others = [p for p in s.placed if p is not a and p is not b]
+            if gap < NEXT_TO + 0.02 or not len(self.env.free_next_to([a, b, *others], s.spot)):
+                return f"there is no free place next to the {b.word}"
+        return ""
+
+    def fits(self, words) -> bool:
+        return not self.why_not(words)
+
+    def loose_things(self) -> dict:
+        """Things of the room itself that can be moved: body -> name."""
+        import mujoco
+
+        from ita_sim import assets
+        s, info = self.env.scene, assets.room_objects(self.room)
+        ours, found = {p.body for p in s.placed}, {}
+        for j in range(s.m.njnt):
+            body = int(s.root[s.m.jnt_bodyid[j]])
+            thing = info.get(s.name(mujoco.mjtObj.mjOBJ_BODY, body)) if s.m.jnt_type[j] == 0 and body not in ours else None
+            if thing:
+                found[body] = self.room_word(thing)
+        return found
+
+    @staticmethod
+    def room_word(thing):
+        from ita_sim import assets
+        return assets.ROOM_WORDS.get(thing["category"]) or \
+            re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", thing["category"]).lower()
+
+    def drive(self, words, sentence, trained):
+        """Let the robot try. True or False, or None when it was stopped.
+        A model that learned it says itself when it is finished. For older models the simulator ends the task."""
+        import numpy as np
+
+        from ita_sim.tasks import NEXT_TO
+        env, s, self.used = self.env, self.env.scene, True
+        env.give_task(words, command=sentence)
+        a, b = env.task.target, env.task.dest
+        z0, loose = [s.centre(p)[2] for p in s.placed], self.loose_things()
+        low, taken = {q: s.d.xpos[q][2] for q in loose}, ""             # something of the room that it lifted by mistake
         closed_at, up, done, info, next_at = None, [], False, {}, time.time()
         phases = dict.fromkeys(["Right object", "Lifted"] + (["Right place"] if b else []) + ["Finished"], "")
         new_room = self.room not in self.trained
@@ -351,15 +465,24 @@ class Robot:
             return gap < (a.radius + b.radius + NEXT_TO if words[2] == "next to" else 0.75 * b.size[:2].min() / 2)
 
         self.board.set(task=dict(sentence=sentence, trained=trained, new_room=new_room), result=None, phases=list(phases.items()))
+        said, sure = False, 0                                          # the model said "finished"; looks in a row at which it did
         while not done and not self.stop.is_set():
-            for action in self.think():
+            actions = self.think()
+            env.cfg.hold_steps = 5 if self.over is None else 30         # it gets 2 seconds to see that it is done
+            sure = sure + 1 if (self.over or 0) > 0.5 else 0
+            if sure >= 2:                                               # one look is too early: things still move
+                said = True
+                break
+            for action in actions:
                 if action[6] > 0 and closed_at is None:
                     closed_at = self.nearest()
                 _, done, info = env.step(action)
                 up += [p for i, p in enumerate(s.placed) if p not in up and s.centre(p)[2] > z0[i] + 0.04]
+                if not taken and not up and action[6] > 0:
+                    taken = next((name for q, name in loose.items() if s.d.xpos[q][2] > low[q] + 0.04), "")
                 before = dict(phases)
                 if closed_at or up:
-                    phases["Right object"] = "yes" if (up[0] if up else closed_at) is a else "no"
+                    phases["Right object"] = "yes" if not taken and (up[0] if up else closed_at) is a else "no"
                 if a in up:
                     phases["Lifted"] = "yes"
                     if b:
@@ -374,17 +497,19 @@ class Robot:
                 if done or self.stop.is_set():
                     break
         self.look()
-        if not done:
+        env.cfg.hold_steps = 5
+        if not done and not said:
             self.board.set(result="stopped")
             self.board.say("Stopped.", "info")
             return None
-        ok = bool(info["success"])
+        ok = env.held > 0 if said else bool(info["success"])
         if ok:
             text = f"Done in {env.steps * 0.066:.0f} seconds."
         else:
             wrong = [p.word for p in up if p is not a]
-            text = "Not done: " + (
+            text = ("I thought I was finished, but no: " if said else "Not done: ") + (
                 f"I lifted the {wrong[0]}, not the {a.word}." if wrong and a not in up else
+                f"I lifted a {taken} that belongs to the room, not the {a.word} I was asked for." if taken and a not in up else
                 "I never closed my hand." if closed_at is None else
                 f"I closed my hand at the {closed_at.word}, not at the {a.word}." if a not in up and closed_at is not a else
                 f"I reached the {a.word}, but could not lift it." if a not in up else
@@ -413,7 +538,7 @@ class Robot:
         env.cfg.images = False
         self.brain.send((obs, dict(scene=env.camera_info(), wrist=env.camera_info(WRIST_CAM))))
         self.look(obs)
-        actions, self.found = self.answer()
+        actions, self.found, self.over = self.answer()
         return actions
 
     def nearest(self):
@@ -514,31 +639,93 @@ class Robot:
 
     def draw(self):
         self.renderer.update_scene(self.env.scene.d, self.camera())
+        if self.click:
+            (x, y), self.click = self.click, None
+            self.named = self.thing_at(x, y)
         self.stand()
         image = self.renderer.render()
         if self.aim and self.found is not None:
             image = self.mark(image.copy())
+        if self.named:
+            image = self.write_name(image.copy())
         self.board.show("main", image)
+
+    def thing_at(self, x, y):
+        """What the person clicked on: (name, body, point in the frame of that body), or None. Only for the person."""
+        import mujoco
+        import numpy as np
+
+        from ita_sim import assets
+        if not (0 <= x < 1 and 0 <= y < 1):
+            return None
+        s, (h, w), show = self.env.scene, SIZE, mujoco.MjvOption()
+        ours = {p.body: p for p in s.placed}
+
+        def hit(dx, dy):
+            at, geom, flex, skin = np.zeros((3, 1)), np.full((1, 1), -1, np.int32), np.full((1, 1), -1, np.int32), np.full((1, 1), -1, np.int32)
+            body = mujoco.mjv_select(s.m, s.d, show, w / h, x + dx / w, 1 - y - dy / h, self.renderer.scene, at, geom, flex, skin)
+            return (int(s.root[body]) if body > 0 else 0), at.ravel()
+
+        body, at = hit(0, 0)
+        if body not in ours:                                           # a near miss of a small object counts too
+            for k in range(8):
+                near = hit(10 * np.cos(k * np.pi / 4), 10 * np.sin(k * np.pi / 4))
+                if near[0] in ours:
+                    body, at = near
+                    break
+        turn = s.d.xmat[body].reshape(3, 3)
+        if body in ours:
+            p = ours[body]
+            top = np.array([*s.centre(p)[:2], s.z_range(p)[1]])
+            return p.word + ("" if p.item.graspable else " (only a place, I can't lift it)"), body, turn.T @ (top - s.d.xpos[body])
+        thing = assets.room_objects(self.room).get(s.name(mujoco.mjtObj.mjOBJ_BODY, body))
+        if not thing or not re.fullmatch("[A-Z][A-Za-z]+", thing["category"]):       # the robot, a wall, the floor
+            return None
+        word, name = assets.ROOM_WORDS.get(thing["category"]), self.room_word(thing)
+        return name + (" (part of the room)" if word or thing["is_static"] else " (not learned yet)"), body, turn.T @ (at - s.d.xpos[body])
+
+    def write_name(self, image):
+        """The name of the clicked thing above it. It is drawn after the picture is made, the robot never sees it."""
+        import cv2
+        (name, body, point), s, (h, w) = self.named, self.env.scene, SIZE
+        place = self.on_picture(s.d.xpos[body] + s.d.xmat[body].reshape(3, 3) @ point)
+        if place is None:
+            return image
+        x, y, _ = place
+        (wide, high), _ = cv2.getTextSize(name, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
+        left, low = min(max(x - wide // 2 - 10, 4), w - wide - 24), max(y - 22, high + 20)
+        cv2.line(image, (x, y), (x, low), (20, 23, 26), 5, cv2.LINE_AA)
+        cv2.line(image, (x, y), (x, low), (255, 255, 255), 2, cv2.LINE_AA)
+        cv2.rectangle(image, (left, low - high - 16), (left + wide + 20, low), (255, 255, 255), -1)
+        cv2.putText(image, name, (left + 10, low - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (20, 23, 26), 2, cv2.LINE_AA)
+        return image
+
+    def on_picture(self, where):
+        """Where a point of the room is in the big picture: x, y and pixels per metre there. None when it is not in it."""
+        import numpy as np
+        (h, w), two = SIZE, self.renderer.scene.camera
+        pos, ahead, up = (np.mean([getattr(c, k) for c in two], 0) for k in ("pos", "forward", "up"))
+        right, f = np.cross(ahead, up), h / 2 * two[0].frustum_near / two[0].frustum_top
+        v = where - pos
+        depth = v @ ahead
+        if depth < 0.05:
+            return None
+        x, y = int(w / 2 + f * (v @ right) / depth), int(h / 2 - f * (v @ up) / depth)
+        return (x, y, f / depth) if 0 <= x < w and 0 <= y < h else None
 
     def mark(self, image):
         """Rings where the model believes the object and the place are. Only for the person, the robot never sees them."""
         import cv2
         import numpy as np
-        s, (h, w) = self.env.scene, SIZE
-        two = self.renderer.scene.camera
-        pos, ahead, up = (np.mean([getattr(c, k) for c in two], 0) for k in ("pos", "forward", "up"))
-        right, f = np.cross(ahead, up), h / 2 * two[0].frustum_near / two[0].frustum_top
+        s, w = self.env.scene, SIZE[1]
         for point, thing, colour in zip(self.found, (self.env.task.target, self.env.task.dest), ((255, 176, 32), (64, 196, 255))):
             if thing is None:
                 continue
-            v = s.spot.base + s.R_base @ np.asarray(point, float) - pos
-            depth = v @ ahead
-            if depth < 0.05:
+            place = self.on_picture(s.spot.base + s.R_base @ np.asarray(point, float))
+            if place is None:
                 continue
-            x, y = int(w / 2 + f * (v @ right) / depth), int(h / 2 - f * (v @ up) / depth)
-            if not (0 <= x < w and 0 <= y < h):
-                continue
-            size = int(np.clip(f * 0.04 / depth, 10, 60))
+            x, y, metre = place
+            size = int(np.clip(0.04 * metre, 10, 60))
             cv2.circle(image, (x, y), size, (0, 0, 0), 7, cv2.LINE_AA)
             cv2.circle(image, (x, y), size, colour, 3, cv2.LINE_AA)
             (wide, high), _ = cv2.getTextSize(thing.word, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
@@ -622,7 +809,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--model", default="outputs/v2_mixture/best.pt")
+    p.add_argument("--model", default="outputs/v2_full2/best.pt")
     p.add_argument("--brain-python", default="", help="Python with PyTorch, if this one has none that fits")
     p.add_argument("--room", type=int, default=1, help="iTHOR number of the first room")
     p.add_argument("--port", type=int, default=8765)

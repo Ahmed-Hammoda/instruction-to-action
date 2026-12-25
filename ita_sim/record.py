@@ -12,14 +12,24 @@ from pathlib import Path
 import imageio
 import numpy as np
 
-from ita_sim import tasks
+from ita_sim import lessons, tasks
 from ita_sim.env import HouseEnv, SceneError
 from ita_sim.expert import Expert
 from ita_sim.robot import CONTROL_DT
 from ita_sim.scene import WRIST_CAM
 
-FORMAT = 4                    # 3: learn (False for steps that are wrong on purpose), misses, shorter waits
+FORMAT = 5                    # 3: learn (False for steps that are wrong on purpose), misses, shorter waits
                               # 4: after a miss the fingers stay closed until the hand is up again
+                              # 5: some have a lesson, see lessons.py. Later also with the way of all objects
+
+
+MOST = 9                      # objects of which the way is saved
+
+
+def on_table(env) -> dict:
+    """For the meta data: the words of all objects in the order of all_pos, and how many pixels of the fixed camera show them."""
+    s = env.scene
+    return dict(objects=[p.word for p in s.placed[:MOST]], pixels=env._count_pixels(s.placed[:MOST]))
 
 
 def folder(root, seed: int) -> Path:
@@ -57,36 +67,53 @@ def _write_video(path, frames, fps):
 
 
 def make_demo(env: HouseEnv, seed: int, root, push_chance: float = 0.4, miss_chance: float = 0.0,
-              late_chance: float = 0.0) -> dict:
-    """Play one seed and save it if it is clean. Returns one line for the list of all seeds."""
+              late_chance: float = 0.0, lesson: bool | str = False, without=()) -> dict:
+    """Play one seed and save it if it is clean. Returns one line for the list of all seeds.
+    lesson: a scene of lessons.py, True for the usual mix or the name of one lesson. without: tasks (object, place, relation) that are not wanted."""
     rng = np.random.default_rng([seed, 1])                   # apart from the scene's own random numbers
-    words = tasks.balanced_words(rng, env.words, env.can_pick)
+    todo = lessons.plan(seed, env, lesson if isinstance(lesson, str) else "") if lesson else None
+    words = tuple(todo["words"]) if lesson else tasks.balanced_words(rng, env.words, env.can_pick)
     speed = float(rng.uniform(0.7, 1.0))
     room = int(rng.choice(env.rooms))                        # fixed, or rooms with large tables would win
-    row = dict(seed=seed, words=words, speed=round(speed, 3), room=room, saved=False)
+    if lesson:
+        room = todo["room"]
+    row = dict(seed=seed, words=words, speed=round(speed, 3), room=room, saved=False, **(dict(lesson=todo["lesson"]) if lesson else {}))
+    if words in without:
+        return dict(row, why="kept for tests")
     try:
-        env.reset(seed, room=room, words=words)
+        lessons.begin(env, seed, todo) if lesson else env.reset(seed, room=room, words=words)
     except SceneError:
         return dict(row, why="no scene")
-    s, t, push, log = env.scene, env.task, Push(rng, push_chance), []
-    expert = Expert(env, speed, miss_chance, np.random.default_rng([seed, 2]), late_chance)
+    t, push, log = env.task, Push(rng, push_chance), []
+    row.update(on_table(env))
+    expert = Expert(env, speed, miss_chance, np.random.default_rng([seed, 2]), late_chance, lesson == "turn")
 
-    def on_step(obs, action, executed):
-        i = s.m.camera(WRIST_CAM).id
-        log.append(dict(
-            scene=obs["scene"], wrist=obs["wrist"], q=obs["q"], hand_pos=obs["hand_pos"], hand_rot=obs["hand_rot"],
-            grip=obs["grip"], action=action, executed=executed, learn=np.float32(expert.learn),
-            target_pos=s.to_base(s.centre(t.target)),
-            dest_pos=s.to_base(s.centre(t.dest)) if t.dest else np.full(3, np.nan),
-            wrist_cam_pos=s.to_base(s.d.cam_xpos[i]), wrist_cam_rot=s.R_base.T @ s.d.cam_xmat[i].reshape(3, 3)))
-
-    r = expert.run(on_step, push)
+    r = expert.run(lambda obs, action, executed: log.append(one_step(env, obs, action, executed, expert.learn)), push)
     row.update(command=t.command, skill=t.skill, relation=t.relation, target=t.target.item.name,
                dest=t.dest.item.name if t.dest else "", steps=len(log), pushes=push.count, miss=expert.miss,
                late=expert.late, hits=int(r["hits"]))
     if not r["success"] or r["hits"]:
         return dict(row, why=r["why"] or "touched " + "/".join(sorted({h.split("_")[0] for h in env.hits})))
+    return save_demo(env, seed, root, row, log)
 
+
+def one_step(env, obs, action, executed, learn) -> dict:
+    """Everything that is saved of one step. Must be called before the action is carried out."""
+    s, t, i = env.scene, env.task, env.scene.m.camera(WRIST_CAM).id
+    everything = np.full((MOST, 3), np.nan)
+    for k, p in enumerate(s.placed[:MOST]):
+        everything[k] = s.to_base(s.centre(p))
+    return dict(
+        all_pos=everything,
+        scene=obs["scene"], wrist=obs["wrist"], q=obs["q"], hand_pos=obs["hand_pos"], hand_rot=obs["hand_rot"],
+        grip=obs["grip"], action=action, executed=executed, learn=np.float32(learn),
+        target_pos=s.to_base(s.centre(t.target)),
+        dest_pos=s.to_base(s.centre(t.dest)) if t.dest else np.full(3, np.nan),
+        wrist_cam_pos=s.to_base(s.d.cam_xpos[i]), wrist_cam_rot=s.R_base.T @ s.d.cam_xmat[i].reshape(3, 3))
+
+
+def save_demo(env, seed, root, row, log) -> dict:
+    """log: one dict of one_step per action. Returns the line for the list of all seeds."""
     out = folder(root, seed)
     tmp = out.with_name(f"{out.name}.{os.getpid()}.tmp")     # a demo appears only when it is complete
     tmp.mkdir(parents=True, exist_ok=True)
@@ -129,7 +156,7 @@ def check_demo(path) -> str:
             return f"{k} holds invalid numbers"
     if np.abs(d["action"]).max() > 1 + 1e-6 or np.abs(d["executed"]).max() > 1 + 1e-6:
         return "action outside [-1, 1]"
-    if d["scene"][0].std() < 3:
+    if d["scene"][int(np.argmax(d["learn"] > 0)) if d["meta"].get("taken_at") else 0].std() < 3:     # the model's own steps have no pictures
         return "first picture is empty"
     if not d["meta"]["pushes"] and not np.allclose(d["action"], d["executed"]):
         return "executed action differs without a push"
@@ -143,7 +170,9 @@ def replay_demo(env: HouseEnv, path) -> tuple[bool, float]:
     """
     d = load_demo(path, images=False)
     m = d["meta"]
-    obs, info, worst = env.reset(m["seed"], room=m["room"], words=tuple(m["words"])), dict(success=False), 0.0
+    obs = lessons.begin(env, m["seed"], lessons.plan(m["seed"], env, "turn" if m["lesson"] == "turn" else "")) if m.get("lesson") else \
+        env.reset(m["seed"], room=m["room"], words=tuple(m["words"]))
+    info, worst, env.cfg.max_steps = dict(success=False), 0.0, max(env.cfg.max_steps, m["steps"] + 1)
     if env.task.command != m["command"]:
         return False, np.inf
     for i, a in enumerate(d["executed"]):

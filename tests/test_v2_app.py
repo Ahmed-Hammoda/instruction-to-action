@@ -35,6 +35,23 @@ def test_the_table_in_docs_is_up_to_date():
     ("place the soap near the glass", ("soap bottle", "cup", "next to")),
     ("pick up the apple next to the mug", ("apple", None, "")),
     ("grab the spong and place it on top of the plate", ("sponge", "plate", "on")),
+    ("give me the apple", ("apple", None, "")),
+    ("Bring me the egg, please", ("egg", None, "")),
+    ("i need the salt", ("salt shaker", None, "")),
+    ("I'd like the mug", ("mug", None, "")),
+    ("can i have the cup?", ("cup", None, "")),
+    ("can you pick up the apple?", ("apple", None, "")),
+    ("i want you to put the apple on the plate", ("apple", "plate", "on")),
+    ("put the mug and the cup together", ("mug", "cup", "next to")),
+    ("stack the cup on the plate", ("cup", "plate", "on")),
+    ("take the apple out of the bowl", ("apple", None, "")),
+    ("remove the egg from the plate", ("egg", None, "")),
+    ("pikc up the mgu", ("mug", None, "")),
+    ("put the aple in the bol", ("apple", "bowl", "in")),
+    ("pick up the cup and then put it on the plate", ("cup", "plate", "on")),
+    ("move the apple from the bowl to the plate", ("apple", "plate", "on")),
+    ("take the egg off the plate and put it in the bowl", ("egg", "bowl", "in")),
+    ("pick up 1 egg", ("egg", None, "")),
 ])
 def test_own_wording(text, words):
     assert understand(text).words == words
@@ -44,12 +61,25 @@ def test_own_wording(text, words):
     "", "fly to the moon", "open the drawer", "pick up the plate", "put the mug in the bowl", "put the apple on the mug",
     "put the banana next to the apple", "put the apple", "apple", "don't pick up the apple", "put the plate on the bowl",
     "put the apple in front of the bowl", "put the egg next to the egg", "put the apple, the egg and the cup in the bowl",
-    "put the apple on the table", "pick up the apple and the egg", "put the bowl on the plate", "close the bowl",
+    "put the apple on the table", "why did you take the mug", "is the apple in the bowl?", "where is the egg", "pick up two apples",
+    "put all the apples in the bowl", "first pick the egg then the apple", "pick up the egg, then put the apple in the bowl",
+    "clear the plate", "stack the mug on the cup", "put the fruit in the bowl", "put the \U0001f34e in the bowl", "pick up the shaker",
+    "put the apple down", "but the apple", "pick up 2 eggs", "put the shaker on the plate", "swap the apple and the egg", "help",
+    "put the mug between the egg and the apple", "put the apple that is next to the egg in the bowl", "pick up the apple and the egg", "put the bowl on the plate", "close the bowl",
 ])
 def test_refused_with_a_reason(text):
     with pytest.raises(CannotDo) as e:
         understand(text)
     assert len(str(e.value)) > 20
+
+
+def test_the_reason_fits_the_sentence():
+    for text, why in (("why did you take the mug", "question"), ("pick up two apples", "one object at a time"),
+                      ("first pick the egg then the apple", "First: pick the egg"), ("pick up the shaker", "salt shaker or the pepper"),
+                      ("put the fruit in the bowl", "What should I put in the bowl"), ("clear the plate", "can't “clear” yet")):
+        with pytest.raises(CannotDo, match=why):
+            understand(text)
+    assert "hand it to you" in understand("give me the apple").note and not understand("pick up the apple").note
 
 
 def test_it_says_what_it_cannot_do():

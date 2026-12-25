@@ -3,7 +3,7 @@ import numpy as np
 
 from ita_sim.env import HouseEnv
 from ita_sim.robot import MAX_MOVE, MAX_TURN, rotvec
-from ita_sim.tasks import LIFT
+from ita_sim.tasks import LIFT, ROUND
 
 UP = np.array([0, 0, 1.0])
 HELD = (0.05, 0.9)                    # finger positions (0 open, 1 closed) with something between the fingers
@@ -16,10 +16,11 @@ class Stuck(RuntimeError):
 class Expert:
     """miss: chance to grasp wrongly on purpose first, then notice it and try again.
     late: chance to notice a mistake only later: the hand goes on empty, or loses the object on the way.
+    above: turn the hand only above the object and not on the way to it, see _turn_above.
     """
 
-    def __init__(self, env: HouseEnv, speed: float = 1.0, miss: float = 0.0, rng=None, late: float = 0.0):
-        self.env, self.speed = env, speed
+    def __init__(self, env: HouseEnv, speed: float = 1.0, miss: float = 0.0, rng=None, late: float = 0.0, above: bool = False):
+        self.env, self.speed, self.above = env, speed, above
         self.rng = rng if rng is not None else np.random.default_rng()
         self.miss = bool(self.rng.random() < miss)
         self.late = str(self.rng.choice(["empty", "drop"])) if late and self.rng.random() < late else ""
@@ -53,6 +54,10 @@ class Expert:
             yield np.r_[np.zeros(6), 1.0 if grip else -1.0]
 
     # ---- where to hold the object
+    def _lies(self, p) -> bool:
+        """On its side, and of a kind that can be held like that."""
+        return p.kind.grasp == "body" and p.word not in ROUND and 70 < self.env.scene.tilt(p) < 110
+
     def _grasp(self, p):
         """Hand position (world) and finger direction (angle in the base frame)."""
         s, kin = self.env.scene, self.env.kin
@@ -62,7 +67,10 @@ class Expert:
         c = self.env.ctrl.rot[:, kin.close_axis]
         now = np.arctan2(c[1], c[0])
         sx, sy = p.size[:2]
-        if max(sx, sy) > 1.15 * min(sx, sy):                       # fingers across the narrow side
+        if self._lies(p):                                          # fingers across its length
+            first = np.arctan2(R[1, 2], R[0, 2]) + np.pi / 2
+            yaws = [y for y in (first + k * np.pi for k in range(-3, 4)) if abs(y - now) <= np.pi * 0.75]
+        elif max(sx, sy) > 1.15 * min(sx, sy):                       # fingers across the narrow side
             first = turn + (0 if sx < sy else np.pi / 2)
             yaws = [y for y in (first + k * np.pi for k in range(-3, 4)) if abs(y - now) <= np.pi * 0.75]
         else:
@@ -73,7 +81,7 @@ class Expert:
             for side in ((1, -1) if p.kind.grasp == "rim" else (0,)):
                 d = s.R_base @ np.array([np.cos(y), np.sin(y), 0])
                 at = centre + side * d * (min(sx, sy) / 2 - 0.004)
-                z = max(low + 0.015, high - p.kind.grab)
+                z = max(low + 0.015, centre[2] if self._lies(p) else high - p.kind.grab)
                 near = min([np.linalg.norm(o - at[:2]) for o in others], default=1.0)
                 reach = np.linalg.norm(s.to_base(at)[:2])
                 score = 0.4 * abs(y - now) + 3 * max(0, 0.15 - near) + 2 * max(0, reach - 0.6)
@@ -91,8 +99,30 @@ class Expert:
                 raise Stuck("no free place next to it")
             r = np.linalg.norm(free - s.spot.base[:2], axis=1)
             return free[np.argmin(np.abs(r - 0.5))], s.spot.height + 0.008
-        high = s.z_range(t.dest)[1]
-        return s.centre(t.dest)[:2], high - 0.02 if t.relation == "in" else high + 0.005
+        high, xy, half = s.z_range(t.dest)[1], s.centre(t.dest)[:2], t.dest.size[:2].min() / 2
+        there = [s.centre(o)[:2] - xy for o in s.placed if o is not t.target and o is not t.dest]
+        there = [v for v in there if np.linalg.norm(v) < half]
+        if there:                                                  # something is on it already: beside that
+            away = -np.mean(there, 0)
+            if np.linalg.norm(away) < 0.005:
+                a = self.rng.uniform(-np.pi, np.pi)
+                away = np.array([np.cos(a), np.sin(a)])
+            xy = xy + 0.55 * half * away / np.linalg.norm(away)
+        return xy, high - 0.02 if t.relation == "in" else high + 0.005
+
+    def _turn_above(self, p, straight: bool = False):
+        """Go above the object first. The turn comes after that, where the hand camera sees the object from near.
+
+        Every second time (not with straight) the hand arrives turned by any wrong angle, and the way there is not meant to be learned. So the
+        policy cannot know the turn from how the hand stands or from a turn that has begun; it has to look at the object.
+        """
+        s, rng, c = self.env.scene, self.rng, self.env.ctrl.rot[:, self.env.kin.close_axis]
+        now, over, wrong = np.arctan2(c[1], c[0]), self._above(self._grasp(p)[0]), not straight and rng.random() < 0.5
+        over[:2] = s.centre(p)[:2] + rng.normal(0, 0.012, 2)
+        over[2] += rng.uniform(-0.04, 0.04) if wrong else rng.uniform(0, 0.03)
+        self.learn, self.free = not wrong, True
+        yield from self._go(s.to_base(over), self.env.kin.top_down(now + (rng.uniform(-1.05, 1.05) if wrong else 0)), False)
+        self.learn = True
 
     # ---- a mistake and how to come back from it
     def _up_and_open(self, p, rot):
@@ -103,7 +133,7 @@ class Expert:
         hand[2] = max(hand[2], self._above(self._grasp(p)[0])[2])
         yield from self._go(s.to_base(hand), rot, self.env.ctrl.grip > 0.5, speed=0.8)
         yield from self._wait(False, 4)
-        if s.tilt(p) > 15:
+        if s.tilt(p) > 15 and not self._lies(p) and p.word not in ROUND:
             raise Stuck("the object fell over")
 
     def _above(self, grasp):
@@ -226,9 +256,12 @@ class Expert:
         yield from self._back(p)
 
     # ---- the whole task
-    def actions(self):
+    def actions(self, straight: bool = False):
+        """straight: never arrive with a wrong angle on purpose."""
         env, s, t = self.env, self.env.scene, self.env.task
         base = s.to_base
+        if self.above:
+            yield from self._turn_above(t.target, straight)
         grasp, yaw = self._grasp(t.target)
         rot = env.kin.top_down(yaw)
         self.free = True
@@ -245,8 +278,14 @@ class Expert:
         rot = env.kin.top_down(yaw)
         yield from self._go(base(grasp), rot, False, speed=0.6)
         yield from self._wait(True, 5)                             # shorter than one look of the policy (8 steps)
+        yield from self._carry(grasp, rot)
+
+    def _carry(self, grasp, rot, rise: float = 0.14):
+        """The rest of the task, with the object between the fingers and the hand at `grasp`."""
+        env, s, t = self.env, self.env.scene, self.env.task
+        base = s.to_base
         if t.skill == "pick":
-            up = grasp + 0.14 * UP
+            up = grasp + rise * UP
             yield from self._go(base(up), rot, True, speed=0.7)
             low = LIFT + 0.03 - (s.z_range(t.target)[0] - t.start_z)
             if 0 < low < 0.15:                                     # it hangs lower than it stood
@@ -273,8 +312,70 @@ class Expert:
         yield from self._go(base(put + 0.12 * UP), rot, False, speed=0.8)
         yield from self._wait(False, env.cfg.hold_steps + 5)
 
-    def run(self, on_step=None, push=None) -> dict:
-        """Play the task.
+    # ---- go on where the policy went wrong
+    def held(self):
+        """The object between the closed fingers; "something" when it belongs to the room; None when there is nothing."""
+        s, c = self.env.scene, self.env.ctrl
+        if c.grip < 0.5 or not HELD[0] < self.env.arm.state().grip < HELD[1]:
+            return None
+        hand = s.spot.base + s.R_base @ c.pos
+        near = [p for p in s.placed if s.touching(p)]
+        return min(near, key=lambda p: np.linalg.norm(s.centre(p) - hand)) if near else "something"
+
+    def _put_back(self, p):
+        """Put down an object that was not wanted, on a free point of the table close by, and let go."""
+        s, c = self.env.scene, self.env.ctrl
+        hand, (low, _) = s.spot.base + s.R_base @ c.pos, s.z_range(p)
+        yaw = np.arctan2(*c.rot[[1, 0], self.env.kin.close_axis])
+        rot, hang = self.env.kin.top_down(yaw), hand[2] - low
+        if low - s.spot.height > 0.02:                             # it is in the air
+            cells, free = s.spot.cells, s.spot.margin > p.radius + 0.02
+            for o in s.placed:
+                if o is not p:
+                    free &= np.linalg.norm(cells - s.centre(o)[:2], axis=1) > p.radius + o.radius + 0.05
+            if not free.any():
+                raise Stuck("no free point for the wrong object")
+            xy = cells[free][np.argmin(np.linalg.norm(cells[free] - s.centre(p)[:2], axis=1))]
+            put = np.array([*(xy + hand[:2] - s.centre(p)[:2]), s.spot.height + hang + 0.006])
+            if np.linalg.norm(put[:2] - hand[:2]) > 0.02:
+                over = max(hand[2], max((s.z_range(o)[1] for o in s.placed if o is not p), default=0) + hang + 0.03)
+                yield from self._go(s.to_base(np.array([*hand[:2], over])), rot, True, speed=0.8)
+                yield from self._go(s.to_base(np.array([*put[:2], over])), rot, True, speed=0.8)
+            yield from self._go(s.to_base(put), rot, True, speed=0.6)
+        yield from self._wait(False, 5)
+        hand = s.spot.base + s.R_base @ c.pos
+        yield from self._go(s.to_base(hand + 0.12 * UP), rot, False, speed=0.8)
+
+    def rescue(self):
+        """Actions from any point of a task the policy has begun, until the task is done."""
+        env, s, t = self.env, self.env.scene, self.env.task
+        c = env.ctrl
+        has, n = self.held(), 0
+        while c.grip > 0.5 and has is not t.target and n < 14:     # until the fingers stand still; they may still be closing
+            last = env.arm.state().grip
+            yield from self._wait(True, 1)
+            has, n = self.held(), n + 1
+            if n >= 4 and abs(env.arm.state().grip - last) < 0.01:
+                break
+        rot = env.kin.top_down(np.arctan2(*c.rot[[1, 0], env.kin.close_axis]))               # the same direction, but upright
+        if has is t.target:
+            high = s.z_range(t.target)[0] - t.start_z
+            yield from self._carry(s.spot.base + s.R_base @ c.pos, rot, max(0.0, LIFT + 0.05 - high))
+            return
+        if s.tilt(t.target) > 15 and not self._lies(t.target) and t.target.word not in ROUND:
+            raise Stuck("the object fell over")
+        if has == "something":                                     # of the room: let go at once and go up
+            yield from self._wait(False, 5)
+            yield from self._up_and_open(t.target, rot)
+        elif has is not None:
+            yield from self._put_back(has)
+        elif c.grip > 0.5 or s.to_base(self._above(self._grasp(t.target)[0]))[2] - c.pos[2] > 0.02:
+            yield from self._up_and_open(t.target, rot)
+        self.above = True
+        yield from self.actions(straight=True)
+
+    def run(self, on_step=None, push=None, actions=None) -> dict:
+        """Play the task. actions: something else than self.actions().
 
         push(action, free) may change the action that is executed, to disturb the robot.
         on_step(obs, action, executed) is called before every action with what the robot saw.
@@ -282,7 +383,7 @@ class Expert:
         env, info, why = self.env, dict(success=False, hits=0, steps=0), ""
         obs = env.observe() if on_step else None
         try:
-            for a in self.actions():
+            for a in actions or self.actions():
                 x = push(a, self.free) if push else a
                 if on_step:
                     on_step(obs, a, x)

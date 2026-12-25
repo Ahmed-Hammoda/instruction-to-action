@@ -8,12 +8,14 @@ Every task is judged in phases: right object chosen, object lifted, brought to t
 train: rooms and object models it has seen, in new arrangements. val: rooms and object models it has never seen,
 used to compare models. test: only for the final result, never to choose something.
 --combos new: only combinations of object and place that were left out of training (ita_policy/held_out.json).
+--lesson twins: only scenes of this kind of ita_sim/lessons.py. --min-turn 30: only tasks in which the hand must turn that far.
 """
 import argparse
 import collections
 import json
 import math
 import multiprocessing as mp
+import multiprocessing.connection
 import sys
 import time
 from pathlib import Path
@@ -39,37 +41,67 @@ def turn_needed(env):
     return round(float(turn)), bool(max(p.size[:2]) > 1.15 * min(p.size[:2]))
 
 
-def simulator(pipe, split, combos, film):
+def hand_yaw(env, start):
+    """Degrees the hand has turned about the vertical since start."""
+    R = env.arm.state().rot @ start.T
+    return float(np.degrees(np.arctan2(R[1, 0] - R[0, 1], R[0, 0] + R[1, 1])))
+
+
+def hand_tilt(env):
+    """Degrees between the hand and straight down."""
+    k = env.kin
+    return float(np.degrees(np.arccos(np.clip(-env.arm.state().rot[2, k.out_axis] * k.out_sign, -1, 1))))
+
+
+def meant(names, places, point):
+    """The object on the table that lies at this point (as the model sees it), or "nothing"."""
+    far = np.linalg.norm(places[:, :2] - point[:2], axis=1)
+    return names[int(far.argmin())] if far.min() < 0.07 else "nothing"
+
+
+def simulator(pipe, split, combos, film, lesson="", min_turn=0, objects=(), relation="", own_end=False):
     """One simulator in its own process. Gets a seed or a list of actions, answers with what the robot sees."""
     from ita_policy.held_out import choose_words
-    from ita_sim import EnvConfig, HouseEnv, SceneError
+    from ita_sim import EnvConfig, HouseEnv, SceneError, lessons
     from ita_sim.scene import WRIST_CAM
-    from ita_sim.tasks import NEXT_TO
-    env = HouseEnv(EnvConfig(split=split))
+    from ita_sim.tasks import NEXT_TO, ROUND
+    env = HouseEnv(EnvConfig(split=split, **(dict(hold_steps=10**9) if own_end else {})))         # own_end: only the policy ends a task
     while (job := pipe.recv()) is not None:
         kind, x = job
         done, info = False, {}
         if kind == "seed":
             rng = np.random.default_rng([x, 1])
             words = choose_words(rng, env.words, env.can_pick, combos)
+            while (objects and words[0] not in objects) or (relation and words[2] != relation):
+                words = choose_words(rng, env.words, env.can_pick, combos)
             try:
-                obs = env.reset(x, room=int(rng.choice(env.rooms)), words=words)
+                obs = lessons.begin(env, x, lessons.plan(x, env, lesson)) if lesson else env.reset(x, room=int(rng.choice(env.rooms)), words=words)
             except SceneError:
+                pipe.send(None)
+                continue
+            if min_turn and turn_needed(env)[0] < min_turn:
                 pipe.send(None)
                 continue
             z0 = [env.scene.centre(p)[2] for p in env.scene.placed]
             seed, closed_at, up, frames = x, None, [], []            # closed_at: object at the first closing; up: objects lifted
             (turn, long), extra = turn_needed(env), len(env.scene.placed)
+            tipped = 0.0
+            start, turned, stood = env.arm.state().rot.copy(), 0.0, [p for p in env.scene.placed if p.word not in ROUND and env.scene.tilt(p) < 45]
         else:
             for a in x:
                 if a[6] > 0 and closed_at is None:
-                    closed_at = nearest(env)
+                    closed_at, turned = nearest(env), hand_yaw(env, start)
                 obs, done, info = env.step(a)
+                tipped = max(tipped, hand_tilt(env))
                 up += [i for i, p in enumerate(env.scene.placed) if i not in up and env.scene.centre(p)[2] > z0[i] + 0.04]
                 if film:
                     frames.append(np.concatenate([obs["scene"], obs["wrist"]], 1))
                 if done:
                     break
+            if kind == "end":
+                done = True
+            if own_end and done:
+                info = dict(success=env.held > 0, hits=len(env.hits), steps=env.steps)
             t = env.task
             there = None                                             # is it at the right place in the end?
             if t.dest:
@@ -80,7 +112,9 @@ def simulator(pipe, split, combos, film):
                         right=ok or closed_at == 0 or bool(up and up[0] == 0), wrong_lifted=any(i > 0 for i in up),
                         there=there if there is None else ok or there,
                         room=env.scene.room, command=t.command, task=t.relation or "pick", object=t.target.item.word,
-                        place=t.dest.item.word if t.dest else "", objects=extra, turn=turn, long=long)
+                        place=t.dest.item.word if t.dest else "", objects=extra, turn=turn, long=long,
+                        said_done=kind == "end", turned=round(turned), tipped=round(tipped), closed_at="" if closed_at is None else env.scene.placed[closed_at].word,
+                        first_up=env.scene.placed[up[0]].word if up else "", fell=[p.word for p in stood if env.scene.tilt(p) > 45])
             if done and film:
                 import imageio
                 name = f"{split}_{seed}_{'ok' if info['success'] else 'fail'}_{t.command.replace(' ', '_')}.mp4"
@@ -88,7 +122,7 @@ def simulator(pipe, split, combos, film):
         cams = dict(scene=env.camera_info(), wrist=env.camera_info(WRIST_CAM))
         s = env.scene
         points = [s.to_base(s.centre(p)) if p else np.full(3, np.nan) for p in (env.task.target, env.task.dest)]
-        pipe.send((obs, cams, done, info, np.stack(points)))
+        pipe.send((obs, cams, done, info, np.stack(points), [p.word for p in s.placed], np.stack([s.to_base(s.centre(p)) for p in s.placed])))
 
 
 def sure(k, n, z=1.96):
@@ -116,6 +150,12 @@ def main():
     p.add_argument("--tasks", type=int, default=0, help="number of valid tasks; takes as many seeds as needed (instead of --n)")
     p.add_argument("--seeds", default="", help="only these seeds, with commas")
     p.add_argument("--combos", default="all", choices=("all", "known", "new"))
+    p.add_argument("--lesson", default="", help="swap, twins, crowded, second or lying: see ita_sim/lessons.py")
+    p.add_argument("--min-turn", type=float, default=0, help="only tasks in which the hand must turn at least so many degrees")
+    p.add_argument("--objects", default="", help="only these wanted objects, with commas")
+    p.add_argument("--relation", default="", choices=("", "on", "in", "next to"), help="only this kind of task")
+    p.add_argument("--own-end", action="store_true", help="the policy must say itself when the task is done; nothing else ends it but the time")
+    p.add_argument("--sure-looks", type=int, default=2, help="with --own-end: so many looks in a row it must say that the task is done")
     p.add_argument("--film", default="", help="folder for a video of every task")
     p.add_argument("--first-seed", type=int, default=0, help="demos use seeds from 100000 on, so these are new scenes")
     p.add_argument("--workers", type=int, default=8)
@@ -133,7 +173,8 @@ def main():
     ctx, sims = mp.get_context("spawn"), []
     for _ in range(a.workers):
         ours, theirs = ctx.Pipe()
-        proc = ctx.Process(target=simulator, args=(theirs, a.split, a.combos, a.film), daemon=True)
+        proc = ctx.Process(target=simulator, daemon=True,
+                           args=(theirs, a.split, a.combos, a.film, a.lesson, a.min_turn, tuple(filter(None, a.objects.split(","))), a.relation, a.own_end))
         proc.start()
         sims.append((ours, proc))
     seeds, results, none, cm, t0 = iter(range(a.first_seed, a.first_seed + a.n)), [], 0, [], time.time()
@@ -141,7 +182,8 @@ def main():
         seeds = iter([int(s) for s in a.seeds.split(",")])
     if a.tasks:
         seeds = iter(range(a.first_seed, 100_000))         # from 100000 on come the seeds of the demos
-    begun = 0
+    sure_for = collections.Counter()                         # with --own-end: looks in a row at which it said "done"
+    begun, looks = 0, {}                                     # looks: per simulator what the model took for the object and the place
 
     def next_seed(pipe):
         # A task that has begun is always counted, or quick tasks (mostly successes) would be favoured at the end
@@ -154,27 +196,36 @@ def main():
     new.update(active)
     while active:
         waiting = []
-        for pipe in list(active):
+        for pipe in mp.connection.wait(active):            # only those that are ready; building a scene stops nobody else
             r = pipe.recv()
-            while r is None or r[2]:                       # no scene for this seed, or the task has ended
+            if r is None or r[2]:                          # no scene for this seed, or the task has ended
                 none += r is None
+                sure_for[pipe] = 0
                 if r:
-                    results.append(r[3])
+                    see = looks.pop(pipe, [])
+                    before = next((x for x in see if x[2]), see[-1] if see else ("", "", False))      # the look at which it first closed
+                    results.append(dict(r[3], meant_first=see[0][0] if see else "", meant=before[0], meant_place=before[1]))
                     if len(results) % 20 == 0:
                         print(f"{len(results)}: {np.mean([x['success'] for x in results]):.1%}", flush=True)
-                if not next_seed(pipe):
+                if next_seed(pipe):
+                    new.add(pipe)
+                else:
                     active.remove(pipe)
-                    break
-                new.add(pipe)
-                r = pipe.recv()
-            else:
-                begun += pipe in new
-                new.discard(pipe)
-                waiting.append((pipe, r))
+                continue
+            begun += pipe in new
+            new.discard(pipe)
+            waiting.append((pipe, r))
         if waiting:
-            actions, found = agent.act([r[0] for _, r in waiting], [r[1] for _, r in waiting])
-            for (pipe, r), act, f in zip(waiting, actions, found):
-                pipe.send(("act", act[:a.execute] if a.no_skip else part_to_do(act, a.execute)))
+            actions, found, over = agent.act([r[0] for _, r in waiting], [r[1] for _, r in waiting], over=True)
+            for (pipe, r), act, f, end in zip(waiting, actions, found, [0] * len(waiting) if over is None else over):
+                sure_for[pipe] = sure_for[pipe] + 1 if a.own_end and end > 0.5 else 0
+                if sure_for[pipe] >= a.sure_looks:
+                    sure_for[pipe] = 0
+                    pipe.send(("end", []))
+                    continue
+                part = act[:a.execute] if a.no_skip else part_to_do(act, a.execute)
+                pipe.send(("act", part))
+                looks.setdefault(pipe, []).append((meant(*r[5:7], f[0]), meant(*r[5:7], f[1]), bool((part[:, 6] > 0).any())))
                 cm.append(100 * np.linalg.norm(f - r[4], axis=1))
     for _, proc in sims:
         proc.join(20)
@@ -191,8 +242,11 @@ def main():
                                right_place_if_lifted=share([r for r in put if r["lifted"]], "there"),
                                finished=share(results, "success")),
                    wrong_object_lifted=share(results, "wrong_lifted"),
+                   **(dict(said_done=share(results, "said_done"), right_when_it_said_done=share([r for r in results if r["said_done"]], "success")) if a.own_end else {}),
                    long_object_big_turn=share([r for r in results if r["long"] and r["turn"] >= 60], "success"),
                    long_object_small_turn=share([r for r in results if r["long"] and r["turn"] < 60], "success"),
+                   fell_over=sum(bool(r["fell"]) for r in results), touched_furniture=sum(r["hits"] > 0 for r in results),
+                   turn_30_or_more=share([r for r in results if r["turn"] >= 30], "success"),
                    clean=float(np.mean([r["success"] and not r["hits"] for r in results])),
                    object_cm=float(np.nanmean([c[0] for c in cm])), minutes=round((time.time() - t0) / 60, 1))
     for key in ("task", "object"):

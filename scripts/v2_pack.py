@@ -22,6 +22,8 @@ def lets_go_of_a_good_grasp(path) -> bool:
         if "learn" not in z.files or z["learn"].min() > 0:
             return False
         meta, after = json.loads(str(z["meta"])), np.flatnonzero(z["learn"] == 0)[-1] + 1
+        if not meta.get("miss"):                               # no planned miss: the policy drove, or the hand came with a wrong angle
+            return False
         grip = z["grip"][min(after, len(z["grip"]) - 1)]
     return not meta.get("late") and HELD[0] < grip < HELD[1]
 
@@ -32,6 +34,7 @@ if __name__ == "__main__":
     p.add_argument("--leave-out", action="store_true", help="skip the combinations of ita_policy/held_out.json (saves disk)")
     p.add_argument("--out", required=True)
     p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--quality", type=int, default=92, help="of the pictures (JPEG); 85 needs about a third less disk")
     p.add_argument("--limit", type=int, default=0, help="only the first N demos")
     a = p.parse_args()
     todo = []
@@ -46,5 +49,5 @@ if __name__ == "__main__":
     todo = [t for t, b in zip(todo, bad) if not b]
     print(f"{sum(bad)} demos skipped, because they let go of a good grasp", flush=True)
     out = Path(a.out).expanduser()
-    pack(todo, out, a.workers)
+    pack(todo, out, a.workers, a.quality)
     print(f"{len(todo)} demos, {sum(f.stat().st_size for f in out.iterdir()) / 2**30:.2f} GB")

@@ -19,19 +19,20 @@ from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ita_policy.held_out import HELD_OUT  # noqa: E402
 from ita_sim import EnvConfig, HouseEnv  # noqa: E402
 from ita_sim.record import check_demo, folder, make_demo, replay_demo  # noqa: E402
 
 _env = None
 
 
-def work(seed, root, push, miss, split, late):
+def work(seed, root, push, miss, split, late, lessons=False):
     global _env
     if _env is None:
         _env = HouseEnv(EnvConfig(split=split))
     t = time.time()
     try:
-        row = make_demo(_env, seed, root, push, miss, late)
+        row = make_demo(_env, seed, root, push, miss, late, lessons, HELD_OUT if lessons else ())
     except Exception as e:                       # one bad seed must not end a run of days
         row = dict(seed=seed, saved=False, why=f"error {type(e).__name__}: {e}"[:200])
     return dict(row, sec=round(time.time() - t, 1))
@@ -58,7 +59,7 @@ def report(rows):
           f"{sum(r['steps'] for r in good) / len(good):.0f} steps each, "
           f"{sum(r['pushes'] > 0 for r in good)} with a push, {sum(r.get('miss', False) for r in good)} with a second try, "
           f"{sum(bool(r.get('late')) for r in good)} with a late one")
-    for k, f in (("task", lambda r: r["relation"] or "pick"), ("object", lambda r: r["target"].rsplit("_", 1)[0]),
+    for k, f in (("lesson", lambda r: r.get("lesson", "none")), ("task", lambda r: r["relation"] or "pick"), ("object", lambda r: r["target"].rsplit("_", 1)[0]),
                  ("room", lambda r: r["room"])):
         c = collections.Counter(f(r) for r in good)
         print(f"{k}:", ", ".join(f"{a} {b}" for a, b in sorted(c.items(), key=lambda x: -x[1])))
@@ -87,7 +88,7 @@ def generate(a, root):
                 pool = ProcessPoolExecutor(a.workers, mp_context=mp.get_context("spawn"), max_tasks_per_child=50)
             while not stop and saved + len(running) < a.demos and len(running) < 2 * a.workers:
                 if seed not in rows:
-                    running[pool.submit(work, seed, str(root), a.push, a.miss, a.split, a.late)] = seed
+                    running[pool.submit(work, seed, str(root), a.push, a.miss, a.split, a.late, a.lessons)] = seed
                 seed += 1
             if not running:
                 break
@@ -154,6 +155,8 @@ if __name__ == "__main__":
     p.add_argument("--push", type=float, default=0.4, help="share of demos in which the hand is pushed off its path")
     p.add_argument("--miss", type=float, default=0.33, help="share of tries in which it first misses the object on purpose")
     p.add_argument("--late", type=float, default=0, help="share of tries that notice a mistake only later: empty hand or lost object")
+    p.add_argument("--lessons", nargs="?", const=True, default=False, choices=("turn",),
+                   help="only scenes of ita_sim/lessons.py, without the combinations kept for tests; with 'turn' only that lesson")
     p.add_argument("--split", default="train", choices=("train", "val"),
                    help="val: rooms and objects that are never trained, only to check a training")
     p.add_argument("--keep-free", type=float, default=5, help="end when the disk has fewer GB free than this")

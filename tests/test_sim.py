@@ -6,7 +6,7 @@ mujoco = pytest.importorskip("mujoco")
 pytest.importorskip("scipy")
 
 from ita_sim import EnvConfig, HouseEnv, assets, tasks  # noqa: E402
-from ita_sim.expert import Expert  # noqa: E402
+from ita_sim.expert import Expert, Stuck  # noqa: E402
 from ita_sim.robot import HOME, Kinematics, rotmat, rotvec  # noqa: E402
 from ita_sim.rooms import VISIBLE  # noqa: E402
 
@@ -220,3 +220,193 @@ def test_saved_demo_can_be_read_and_replayed(tmp_path):
     (path / "wrist.mp4").write_bytes(b"broken")
     assert record.check_demo(path) != ""
     env.close()
+
+
+@needs_assets
+def test_plans_of_the_lessons():
+    from types import SimpleNamespace
+
+    from ita_sim import lessons
+    can = {k.word for k in assets.KINDS.values() if k.grasp != "none"}
+    env, seen = SimpleNamespace(words=set(assets.KINDS), can_pick=can, rooms=ROOMS), {}
+    for seed in range(0, 1200, 2):
+        p, q = lessons.plan(seed, env), lessons.plan(seed + 1, env)
+        seen[p["lesson"]] = seen.get(p["lesson"], 0) + 1
+        for x in (p, q):
+            words = {w for w in (*x["words"][:2], *x["build"][:2], *x["extra"]) if w}
+            assert lessons.possible(*x["words"], can) and not {"salt shaker", "pepper shaker"} <= words
+            assert {w for w in x["words"][:2] if w} <= {w for w in (*x["build"][:2], *x["extra"]) if w}
+        if p["lesson"] in ("swap", "twins"):                                       # one table, two sentences
+            assert p["build"] == q["build"] and p["room"] == q["room"] and p["words"] != q["words"]
+    assert set(seen) == set(lessons.SHARE) and all(abs(n / 600 - lessons.SHARE[k]) < 0.06 for k, n in seen.items())
+
+
+@needs_assets
+@pytest.mark.parametrize("lesson", ["swap", "twins", "crowded", "second", "lying"])
+def test_teacher_does_every_lesson(lesson):
+    from ita_sim import SceneError, lessons
+    env, done = HouseEnv(EnvConfig(images=False)), 0
+    for seed in range(7_200_000, 7_200_040, 2):
+        p, table = lessons.plan(seed, env, lesson), []
+        for s in (seed, seed + 1) if lesson in ("swap", "twins") else (seed,):
+            p = lessons.plan(s, env, lesson)
+            try:
+                lessons.begin(env, s, p, tries=8)
+            except SceneError:
+                continue
+            here = {o.word: o for o in env.scene.placed}
+            table.append({w: env.scene.centre(o) for w, o in here.items()})
+            assert env.task.target is here[p["words"][0]] and (env.task.dest is here[p["words"][1]] if p["words"][1] else True)
+            assert p["words"][0] in env.task.command and set(p["extra"]) <= set(here)
+            if lesson == "lying":
+                assert env.scene.tilt(env.task.target) > 70
+            if lesson == "crowded":
+                assert len(here) >= 4
+            r = Expert(env).run()
+            done += r["success"] and not r["hits"]
+        if len(table) == 2:
+            assert all(np.allclose(table[0][w], table[1][w]) for w in table[0]) and set(table[0]) == set(table[1])
+        if done >= 2:
+            return
+    raise AssertionError(f"{lesson}: the teacher did only {done}")
+
+
+@needs_assets
+def test_teacher_turns_the_hand_above_the_object(tmp_path):
+    from ita_sim import lessons
+    from ita_sim.record import folder, load_demo, make_demo, replay_demo
+    env, seen = HouseEnv(EnvConfig()), dict(turned=0, arrived_wrong=0, arrived_straight=0)
+    for seed in range(7_300_000, 7_300_030):
+        row = make_demo(env, seed, tmp_path, 0.0, lesson="turn")
+        assert row["words"] == lessons.plan(seed, env, "turn")["words"] and row["lesson"] == "turn"
+        if not row["saved"]:
+            continue
+        d = load_demo(folder(tmp_path, seed), images=False)
+        learn, turn = d["learn"] > 0, np.abs(d["action"][:, 5]) > 0.3
+        gap = np.linalg.norm(d["hand_pos"][:, :2] - d["target_pos"][:, :2], axis=1)
+        assert (gap[learn & turn & (np.cumsum(d["action"][:, 6] > 0) == 0)] < 0.08).all()              # never far away
+        assert (d["learn"][np.argmax(learn):] > 0).all()                                               # only the way there is not learned
+        seen["turned"] += (learn & turn).sum() >= 2
+        seen["arrived_straight" if learn[0] else "arrived_wrong"] += 1
+        if sum(seen.values()) < 5:
+            ok, far = replay_demo(env, folder(tmp_path, seed))
+            assert ok and far < 1e-4
+        if min(seen.values()) >= 2:
+            return
+    raise AssertionError(seen)
+
+
+@needs_assets
+def test_teacher_takes_over_when_the_policy_goes_wrong(tmp_path):
+    """A policy that takes the wrong object, one that closes on nothing and one that just waits."""
+    from ita_sim.correct import correct_demo
+    from ita_sim.record import check_demo, folder, load_demo, replay_demo
+    env, reasons, replayed = HouseEnv(EnvConfig()), {}, 0
+    for seed in range(7_400_000, 7_400_060):
+        kind, plan = seed % 3, []
+
+        def policy(obs, cameras):
+            if kind == 0 and len(env.scene.placed) > 1:                    # goes for another object
+                if not plan:
+                    t = env.task
+                    env.task = tasks.Task("pick", env.scene.placed[1], None, "", t.command)
+                    plan.append(Expert(env)._grasp(env.scene.placed[1])[0])
+                    env.task = t
+                d = env.scene.to_base(plan[0]) - env.ctrl.pos
+                close = np.linalg.norm(d) < 0.012 or env.ctrl.grip > 0.5
+                move = np.array([0, 0, 0.6]) if close and env.arm.state().grip > 0.05 and env.ctrl.grip > 0.5 else np.clip(d / 0.035, -0.6, 0.6)
+                return [np.r_[move, 0, 0, 0, 1.0 if close else -1.0]] * 2
+            down = env.steps < 12
+            return [np.array([0, 0, -0.3 if down else 0, 0, 0, 0, -1.0 if down or kind == 2 else 1.0])] * 8
+        row = correct_demo(env, seed, tmp_path, policy)
+        if not row["saved"]:
+            continue
+        reasons[row["reason"]] = reasons.get(row["reason"], 0) + 1
+        d = load_demo(folder(tmp_path, seed))
+        k = row["taken_at"]
+        assert check_demo(folder(tmp_path, seed)) == "" and not d["learn"][:k].any() and d["learn"][k:].all()
+        assert d["scene"][0].std() < 3 < d["scene"][k].std() and np.isfinite(d["action"]).all()
+        if replayed < 3:
+            ok, far = replay_demo(HouseEnv(EnvConfig(images=False)), folder(tmp_path, seed))
+            assert ok and far < 1e-4
+            replayed += 1
+        if sum(reasons.values()) >= 9 and len(reasons) >= 3:
+            return
+    raise AssertionError(reasons)
+
+
+def dashboard():
+    """The robot of the dashboard without its page and without a model."""
+    import importlib.util
+    from pathlib import Path
+    pytest.importorskip("cv2")
+    spec = importlib.util.spec_from_file_location("v2_app", Path(__file__).parents[1] / "scripts/v2_app.py")
+    app = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(app)
+    robot = app.Robot(None, app.Board())
+    robot.trained, robot.speed = set(ROOMS), 1000.0
+    return app, robot
+
+
+@needs_assets
+def test_the_table_stays_between_two_instructions():
+    app, robot = dashboard()
+    teacher = []
+
+    def think():                                                   # the teacher takes the place of the model
+        if robot.env.steps == 0:
+            teacher[:] = [Expert(robot.env).actions()]
+        try:
+            return [next(teacher[0])]                              # it looks before every movement
+        except (Stuck, StopIteration):
+            robot.stop.set()
+            return [np.r_[np.zeros(6), -1.0]]
+    robot.think = think
+    for _ in range(5):                                             # not every random scene works for the teacher
+        robot.stop.clear()
+        assert robot.build(ROOMS[1], ("egg", "plate", "on"))
+        made = robot.made
+        robot.do_instruction("put the egg on the plate")
+        if robot.board.state["result"] == "yes":
+            robot.tidy()
+            if not robot.why_not(("egg", None, "")):               # on the plate the camera may see too little of it
+                break
+    s = robot.env.scene
+    egg, plate = robot.env.task.target, robot.env.task.dest
+    robot.do_instruction("put the egg on the plate")               # nothing left to do
+    assert robot.board.log[-1]["text"] == "It is already on the plate." and robot.made == made
+    robot.do_instruction("give me the egg")
+    assert robot.env.scene is s and robot.made == made and robot.env.task.target is egg      # the same table goes on
+    assert robot.board.state["result"] == "yes" and s.touching(egg)
+    robot.tidy()                                                   # puts it down again
+    assert not s.touching(egg) and s.centre(egg)[2] < s.spot.height + 0.08 and s.tilt(plate) < 10
+    before = {p.word: s.centre(p) for p in s.placed}
+    robot.build = lambda *_: robot.env.close() or False            # no new scene possible: everything stays
+    robot.board.set(rooms=[dict(id=ROOMS[5])])
+    robot.do_room(ROOMS[5])
+    now = robot.env.scene
+    assert robot.room == ROOMS[1] and all(np.allclose(now.centre(p), before[p.word], atol=1e-3) for p in now.placed)
+    robot.do_again()
+    assert np.linalg.norm(now.centre(next(p for p in now.placed if p.word == "egg")) - before["egg"]) > 0.05
+
+
+@needs_assets
+def test_a_click_in_the_dashboard_shows_the_name():
+    from ita_sim.scene import SCENE_CAM
+    app, robot = dashboard()
+    assert robot.build(ROOMS[0])
+    s, (h, w) = robot.env.scene, app.SIZE
+    seen = robot.env.render(SCENE_CAM).copy()
+    robot.view, right = "top", 0
+    robot.draw()
+    for p in s.placed:
+        x, y, _ = robot.on_picture(s.centre(p))
+        robot.click = x / w, y / h
+        robot.draw()
+        right += robot.named is not None and robot.named[0].split(" (")[0] == p.word
+    assert right >= len(s.placed) - 1                              # the arm may hide one
+    robot.click = -1.0, 0.5
+    robot.draw()
+    assert robot.named is None                                     # a click beside the picture takes the name away
+    # Nothing of this is in the picture of the model. Some graphics cards draw glass a little differently every time.
+    assert np.abs(seen.astype(int) - robot.env.render(SCENE_CAM)).max() < 60

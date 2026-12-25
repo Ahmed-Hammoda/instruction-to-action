@@ -14,6 +14,11 @@ What it gets (all of it is also known on a real robot):
 What it gives:
     16 actions, about one second of hand movement
     where the wanted object and the destination are, in metres. Only used in training, to teach it to find objects.
+    with turn (option): how far the hand still has to turn before the fingers close or open. Also only for learning.
+    with finish (option): how sure it is that the task is done.
+
+In training it can also be asked for other objects in the same pictures (losses, ask). Then only the words change, so the
+only way to answer is to connect words and objects.
 
     all tokens -> Transformer encoder -> memory -> Transformer decoder (16 action tokens) -> head
 """
@@ -44,6 +49,12 @@ class PolicyConfig:
     memory: bool = False
     forget: float = 0.2                  # training: so often the memory is hidden, or the model would only copy itself
     close: bool = False
+    turn: bool = False                   # learn to turn the hand: see heads.miss, and the angle that is still missing
+    turn_weight: float = 0.5
+    finish: bool = False                 # say when the task is done
+    finish_weight: float = 0.1
+    ask_weight: float = 1.0              # like find_weight, for the other objects in the picture
+    apart: bool = False                  # wanted object, task and place come as separate, marked words: see encoders.Reader
 
 
 SIZES = {"20m": dict(width=384, heads=6, enc_layers=5, dec_layers=5),
@@ -75,6 +86,11 @@ def hand_state(pos, rot, grip):
     return torch.cat([pos, rot[:, :, 0], rot[:, :, 1], grip[:, None]], -1)
 
 
+def angle_numbers(turn):
+    """(B,) radians -> (B, 2). Half a turn of the hand changes nothing for two fingers, so it gives the same numbers."""
+    return torch.stack([torch.cos(2 * turn), torch.sin(2 * turn)], -1)
+
+
 def mlp(a, b):
     return nn.Sequential(nn.Linear(a, b), nn.GELU(), nn.Linear(b, b))
 
@@ -98,12 +114,20 @@ class Policy(nn.Module):
             self.past, self.when = mlp(4 + 3 * 12, D), nn.Parameter(torch.randn(len(BACK), D) * 0.02)
         if c.close:
             self.kind_close = nn.Parameter(torch.randn(D) * 0.02)
+        if c.turn:
+            self.turner, self.angle = nn.Parameter(torch.randn(1, D) * 0.02), nn.Linear(D, 2)
+        if c.finish:
+            self.ender, self.over = nn.Parameter(torch.randn(1, D) * 0.02), nn.Linear(D, 1)
+        if c.apart:
+            self.roles = nn.Parameter(torch.randn(3, D) * 0.02)               # wanted object, what to do, place
         self.register_buffer("a_mean", torch.zeros(c.actions))
         self.register_buffer("a_std", torch.ones(c.actions))
 
     def encode(self, o):
         """o: scene, wrist (B, 80, F); scene_ray, wrist_ray (B, 80, 6); words (B, L, 768); keep (B, L); state (B, 10)
-        with memory: past (B, 6, 4), hand position and fingers at BACK; with close: close, close_ray like wrist"""
+        with memory: past (B, 6, 4), hand position and fingers at BACK; with close: close, close_ray like wrist
+        -> memory, keep, the two points found, with turn the missing angle as in `angle_numbers`, with finish how sure it is
+        that the task is done (before the sigmoid)"""
         B = len(o["state"])
         parts = [self.see(o[c]) + self.ray(waves(o[c + "_ray"], 6)) + self.place + self.kind[i]
                  for i, c in enumerate(("scene", "wrist"))]
@@ -116,28 +140,53 @@ class Policy(nn.Module):
             parts.append(self.past(torch.cat([way, o["past"][..., 3:], waves(way, 6)[..., 3:]], -1)) + self.when)
         parts += [(self.state(torch.cat([s, waves(s[:, :3], 6)[:, 3:]], -1)) + self.kind[3])[:, None],
                   self.finders.expand(B, -1, -1)]
-        n = sum(p.shape[1] for p in parts)
+        n = at = sum(p.shape[1] for p in parts)
+        if self.c.turn:
+            parts, n = parts + [self.turner.expand(B, -1, -1)], n + 1
+        if self.c.finish:
+            parts, n = parts + [self.ender.expand(B, -1, -1)], n + 1
         keep = torch.cat([torch.ones(B, n, dtype=torch.bool, device=s.device), o["keep"]], 1)
         if self.training and hide is not None:
             keep[:, hide:hide + len(BACK)] = torch.rand(B, 1, device=s.device) >= self.c.forget
-        memory = self.encoder(torch.cat(parts + [self.read(o["words"]) + self.kind[2]], 1), keep=keep)
-        return memory, keep, self.find(memory[:, n - 2:n])
+        words = self.read(o["words"][..., :TEXT_WIDTH]) + self.kind[2]
+        if self.c.apart:
+            words = words + o["words"][..., TEXT_WIDTH:] @ self.roles
+        memory = self.encoder(torch.cat(parts + [words], 1), keep=keep)
+        return (memory, keep, self.find(memory[:, at - 2:at]), self.angle(memory[:, at]) if self.c.turn else None,
+                self.over(memory[:, n - 1])[:, 0] if self.c.finish else None)
 
-    def losses(self, o, actions, valid, points):
-        """actions (B, H, 7) in [-1, 1]; valid (B, H); points (B, 2, 3), nan when there is no destination."""
-        memory, keep, found = self.encode(o)
+    def losses(self, o, actions, valid, points, turn=None, finished=None, ask=None):
+        """actions (B, H, 7) in [-1, 1]; valid (B, H); points (B, 2, 3), nan when there is no destination;
+        turn (B,): the angle that is still missing, in radians; finished (B,): 1 done, 0 not done, -1 unclear;
+        ask: other words, their keep, and the points they mean, for the same pictures"""
+        memory, keep, found, angle, over = self.encode(o)
         x = (actions - self.a_mean) / self.a_std
         act = self.head.loss(lambda t: self.decoder(t, memory, keep), x, valid.float())
         real = points.isfinite().all(-1)
         find = mean_valid((found - points.nan_to_num()).abs().mean(-1), real)
-        return dict(loss=act + self.c.find_weight * find, act=act, find=find)
+        loss = dict(loss=act + self.c.find_weight * find, act=act, find=find)
+        if self.c.turn:
+            loss["angle"] = (angle - angle_numbers(turn)).pow(2).mean()
+            loss["loss"] = loss["loss"] + self.c.turn_weight * loss["angle"]
+        if self.c.finish and finished is not None:
+            e = nn.functional.binary_cross_entropy_with_logits(over.float(), finished.clamp(min=0), reduction="none")
+            loss["over"] = mean_valid(e, (finished >= 0).float())
+            loss["loss"] = loss["loss"] + self.c.finish_weight * loss["over"]
+        if ask is not None:
+            words, keep, points = ask
+            found = self.encode(dict(o, words=words, keep=keep))[2]
+            loss["ask"] = mean_valid((found - points.nan_to_num()).abs().mean(-1), points.isfinite().all(-1))
+            loss["loss"] = loss["loss"] + self.c.ask_weight * loss["ask"]
+        return loss
 
     @torch.no_grad()
-    def act(self, o):
-        """-> actions (B, H, 7) in [-1, 1] and the found points (B, 2, 3)."""
-        memory, keep, found = self.encode(o)
+    def act(self, o, over: bool = False):
+        """-> actions (B, H, 7) in [-1, 1] and the found points (B, 2, 3); with over also how sure it is that the task is
+        done (B,), from 0 to 1, or None when it never learned that."""
+        memory, keep, found, _, done = self.encode(o)
         x = self.head.sample(lambda t: self.decoder(t, memory, keep), len(memory))
-        return (x * self.a_std + self.a_mean).clamp(-1, 1), found
+        r = (x * self.a_std + self.a_mean).clamp(-1, 1), found
+        return (*r, None if done is None else done.float().sigmoid()) if over else r
 
     # ------------------------------------------------------------ files
     def state_for_file(self):

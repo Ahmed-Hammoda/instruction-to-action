@@ -55,6 +55,7 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; paddi
 .tabs button.on { background: #203449; border-color: var(--blue); z-index: 1; }
 #stage { flex: 1; min-height: 0; position: relative; background: #0c0e10; border-radius: 8px; overflow: hidden; }
 #main { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; touch-action: none; }
+#main { cursor: pointer; }
 #main.free { cursor: grab; }
 #main.free:active { cursor: grabbing; }
 #cover { position: absolute; inset: 0; display: none; place-items: center; background: rgb(12 14 16 / .72); font-size: 17px; text-align: center; padding: 30px; }
@@ -121,7 +122,7 @@ th, td { vertical-align: bottom; }
     <button id="send" disabled>Send</button>
   </form>
   <div class="bar">
-    <button id="again" title="Put everything back to where it was">Start over</button>
+    <button id="again" title="Put everything back to where it was. Without it the table stays as the robot left it.">Start over</button>
     <button id="scene" title="Other objects in other places, same room">New scene</button>
     <label style="margin-left:auto" title="Rings where the model believes the object and the place are. The robot does not see them."><input type="checkbox" id="aim"> Show where it aims</label>
     <label title="Off: the robot gets the same task in wording it was trained with. On: it gets exactly what you type."><input type="checkbox" id="exact"> Use my exact words</label>
@@ -188,7 +189,7 @@ function drawRooms() {
 const paint = {
   rooms: drawRooms,
   model: m => $("model").textContent = `${m.head[0].toUpperCase() + m.head.slice(1)} model, ${m.million} million parameters, no helper`,
-  table: t => $("table").textContent = "Objects for the robot: " + t.join(", "),
+  table: t => $("table").textContent = "Objects for the robot: " + t.join(", ") + ". Click on anything in the picture to see its name.",
   view: v => { for (const b of $("views").children) b.classList.toggle("on", b.dataset.view === v); $("main").classList.toggle("free", v !== "robot"); },
   speed: v => $("speed").value = v,
   aim: v => $("aim").checked = v,
@@ -283,9 +284,20 @@ async function turn(dx, dy, zoom) {
   while (moved[0] || moved[1] || moved[2] !== 1) { const m = moved; moved = [0, 0, 1]; await ask("look", ...m); await new Promise(f => setTimeout(f, 25)); }
   sending = false;
 }
-$("main").onpointerdown = e => { if (S.view !== "robot") { hold = [e.clientX, e.clientY]; $("main").setPointerCapture(e.pointerId); } };
-$("main").onpointermove = e => { if (hold) { turn(-(e.clientX - hold[0]) * .4, -(e.clientY - hold[1]) * .3, 1); hold = [e.clientX, e.clientY]; } };
-$("main").onpointerup = $("main").onpointercancel = () => hold = null;
+$("main").onpointerdown = e => { if (e.button === 0) { hold = {x: e.clientX, y: e.clientY, drag: false}; $("main").setPointerCapture(e.pointerId); } };
+$("main").onpointermove = e => {
+  if (!hold || (!hold.drag && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) < 5)) return;
+  if (S.view !== "robot") turn(-(e.clientX - hold.x) * .4, -(e.clientY - hold.y) * .3, 1);
+  hold = {x: e.clientX, y: e.clientY, drag: true};
+};
+$("main").onpointerup = e => {                    // a click without a drag: show the name of what is there
+  if (hold && !hold.drag) {
+    const c = $("main"), r = c.getBoundingClientRect(), k = Math.min(r.width / c.width, r.height / c.height);
+    ask("name", .5 + (e.clientX - r.left - r.width / 2) / (k * c.width), .5 + (e.clientY - r.top - r.height / 2) / (k * c.height));
+  }
+  hold = null;
+};
+$("main").onpointercancel = () => hold = null;
 $("main").onwheel = e => { e.preventDefault(); if (S.view !== "robot") turn(0, 0, Math.exp(e.deltaY * .001)); };
 </script>
 </body>

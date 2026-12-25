@@ -51,7 +51,9 @@ class Agent:
             seen = list(self.eyes(pictures).float().chunk(2))
             if self.close:
                 seen.append(self.eyes(wrist[..., y0:y1, x0:x1]).float())
-        words, keep = self.reader(b["command"])
+        words, keep = self.reader(b["command"], self.policy.c.apart)
+        if "ask" in b:                                                         # training: other words for the same pictures
+            b["ask_for"] = (*self.reader(b["ask"], self.policy.c.apart), b["ask_points"])
         o = dict(zip(cams, seen), words=words, keep=keep, past=b["past"],
                  state=hand_state(b["hand_pos"], b["hand_rot"], b["grip"]))
         for c in cams:
@@ -60,8 +62,9 @@ class Agent:
         return o, b
 
     @torch.no_grad()
-    def act(self, observations: list[dict], cameras: list[dict]):
-        """observations: from HouseEnv; cameras: {"scene": camera_info, "wrist": camera_info} for each of them."""
+    def act(self, observations: list[dict], cameras: list[dict], over: bool = False):
+        """observations: from HouseEnv; cameras: {"scene": camera_info, "wrist": camera_info} for each of them.
+        over: see Policy.act."""
         b = {c: torch.from_numpy(np.stack([o[c] for o in observations])).permute(0, 3, 1, 2) for c in ("scene", "wrist")}
         b.update({k: torch.tensor(np.stack([o[k] for o in observations]), dtype=torch.float32)
                   for k in ("hand_pos", "hand_rot", "grip")})
@@ -71,5 +74,5 @@ class Agent:
                 b[f"{c}_{k}"] = torch.tensor(np.stack([x[c][k] for x in cameras]), dtype=torch.float32)
         o, _ = self.prepare(dict(b, command=[o["command"] for o in observations]))
         with self.amp:
-            actions, found = self.policy.act(o)
-        return actions.float().cpu().numpy(), found.float().cpu().numpy()
+            r = self.policy.act(o, over)
+        return tuple(None if x is None else x.float().cpu().numpy() for x in r)

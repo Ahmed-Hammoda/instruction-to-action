@@ -50,7 +50,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--data", default="~/v2_trial", help="folder in WSL with env/, assets/ and ita_cache/")
     p.add_argument("--brain-python", default="~/miniconda3/envs/ita/bin/python", help="Python in WSL with PyTorch for the GPU")
-    p.add_argument("--model", default="outputs/v2_mixture/best.pt")
+    p.add_argument("--model", default="outputs/v2_full2/best.pt")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-window", action="store_true")
     a = p.parse_args()

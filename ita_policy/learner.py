@@ -17,8 +17,9 @@ from ita_policy.model import Policy
 
 
 class Learner:
-    def __init__(self, config, out, scale, a, device="cuda"):
-        """scale: mean and spread of the actions. a: settings with steps, lr, decay, ema and seed."""
+    def __init__(self, config, out, scale, a, device="cuda", begin=""):
+        """scale: mean and spread of the actions. a: settings with steps, lr, decay, ema and seed.
+        begin: file of a trained policy whose weights are the start; parts that it does not have start new."""
         self.out, self.a, self.device = Path(out), a, device
         self.out.mkdir(parents=True, exist_ok=True)
         self.random, self.sums, self.since, self.step, self.best = None, {}, 0, 0, math.inf
@@ -27,6 +28,10 @@ class Learner:
             self.net = Policy(config)
             for k, v in zip((self.net.a_mean, self.net.a_std), scale):
                 k.copy_(v)
+            if begin:
+                old = torch.load(begin, map_location="cpu", weights_only=True)["policy"]
+                left = self.net.load_state_dict(old["weights"], strict=False)
+                assert not left.unexpected_keys and {k.split(".")[0] for k in left.missing_keys} <= {"turner", "angle", "ender", "over", "roles"}, left
             self.net.to(device).train()
             self.ema = Policy(config).to(device).requires_grad_(False).eval()
         self.ema.load_state_dict(self.net.state_dict())
@@ -58,7 +63,7 @@ class Learner:
     def learn(self, o, b, amp):
         with self.own_random():
             with amp:
-                m = self.net.losses(o, b["actions"], b["valid"], b["points"])
+                m = self.net.losses(o, b["actions"], b["valid"], b["points"], b.get("turn"), b.get("finished"), b.get("ask_for"))
             self.opt.zero_grad(set_to_none=True)
             m["loss"].backward()
         torch.nn.utils.clip_grad_norm_(self.net.parameters(), 1.0)
