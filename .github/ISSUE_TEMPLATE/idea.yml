@@ -1,0 +1,9 @@
+name: Idea or question
+description: A new task for the robot, an improvement, or something that is not clear
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea or question
+    validations:
+      required: true

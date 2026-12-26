@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New start of the README with the story of the robot that could not read, and two new animated pictures.
+- Automatic tests on GitHub, issue forms, `CONTRIBUTING.md` and `CITATION.cff`.
+
 ## 2.0.0 (25 December 2026)
 
 A new start: own simulation, own demonstrations and a new policy. Version 1 stays in the repository and is described in

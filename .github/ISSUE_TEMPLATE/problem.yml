@@ -1,0 +1,21 @@
+name: Something does not work
+description: An error, or the robot does something strange
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: For a wrong robot move, please add the room number and the instruction you typed.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Command and full error text
+      render: shell
+  - type: input
+    id: system
+    attributes:
+      label: Your computer
+      placeholder: Windows 11 + WSL2, RTX 3060 6 GB, Python 3.12

@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: If you use this work, please cite it as below.
+title: "From Instruction to Action: a language-conditioned Transformer policy for a simulated robot arm"
+type: software
+authors:
+  - family-names: Hamouda
+    given-names: Ahmed
+version: 2.0.0
+date-released: 2026-12-25
+license: MIT
+repository-code: https://github.com/Ahmed-Hammoda/instruction-to-action

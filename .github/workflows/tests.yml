@@ -1,0 +1,31 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MUJOCO_GL: disable        # no pictures are drawn here
+      HF_HUB_OFFLINE: "1"       # the unit tests need no downloaded models
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-v2.txt
+      - name: Install
+        run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-v2.txt einops pyyaml
+          pip install -e . --no-deps
+      - name: Tests (those that need the rooms or the LIBERO data are skipped)
+        run: python -m pytest -q --durations=10

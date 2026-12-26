@@ -1,23 +1,54 @@
 # From Instruction to Action
 
+**Type a sentence. The robot arm does it.**
+
+[![Tests](https://github.com/Ahmed-Hammoda/instruction-to-action/actions/workflows/tests.yml/badge.svg)](https://github.com/Ahmed-Hammoda/instruction-to-action/actions/workflows/tests.yml)
 [![Release](https://img.shields.io/github/v/release/Ahmed-Hammoda/instruction-to-action)](https://github.com/Ahmed-Hammoda/instruction-to-action/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A robot arm that does what you write. You type *"put the apple in the bowl"*; a Transformer policy looks through two
-cameras and moves a simulated Franka arm in one of 88 house rooms. The policy is this project's own model, trained on
-this project's own demonstrations. No pretrained robot policy is used.
-
 <p align="center">
-  <img src="docs/figures/v2-demo.gif" alt="The robot arm picks up an apple behind a mug and puts it in a bowl" width="600"><br>
-  <em>"put the apple in the bowl", version 2.0.0, no helper</em>
+  <img src="docs/figures/v2-same-table.gif" alt="Three runs on the same table: asked for the tomato, the egg and the apple, the robot arm picks up the right one each time" width="100%"><br>
+  <em>Same table, three different sentences. The robot never trained in this kitchen. Real speed, version 2.0.0.</em>
 </p>
 
-**Version 2.0.0** (25 December 2026) · Author: Ahmed Hamouda · [Changelog](CHANGELOG.md) ·
-[Experiment log](EXPERIMENTS.md) · [Version 1](docs/VERSION_1.md)
+A Transformer policy reads your sentence, looks through two cameras and moves a simulated Franka arm in 88 house rooms.
+The policy is trained in this project on the project's own demonstrations; no pretrained robot policy is used.
+
+- **It works on things it never trained on:** 95.5 % of 1,612 test tasks solved, and just as many with new combinations of object and place.
+- **It is small:** 22.8 million trained parameters. The dashboard was tested on a laptop with 6 GB of graphics memory.
+- **Everything is here:** simulation, demonstration generator, training, test program, dashboard and the trained model.
+- **The failures are here too:** the [experiment log](EXPERIMENTS.md) shows what did not work and why.
+
+[Try it](#use-it) · [How it works](#how-it-works) · [Train it yourself](#train-it-yourself) · [Known limits](#known-limits) ·
+[Changelog](CHANGELOG.md) · [Version 1](docs/VERSION_1.md)
+
+## The robot that could not read
+
+<p align="center">
+  <img src="docs/figures/v2-before-after.gif" alt="Asked for the tomato, the earlier model picks up the apple and version 2.0.0 picks up the tomato" width="620">
+</p>
+
+An earlier model pointed at the right object in **98.5 %** of the recorded pictures from new rooms. It looked solved. Then I
+kept the same pictures and asked about *another* object on the table: **50.4 %**.
+
+Every training picture had come with only one sentence, so the model could guess the object from the picture and ignore the
+words. The fix was to ask, during training, about the other objects in the same picture too. After retraining, the same
+check gives **94.4 %**.
+
+> Before you trust a good score, change one input and check that the answer changes too.
+
+The retraining also used more demonstrations, so not all of the gain comes from this one change. The left clip shows the
+stage 1 model and the right clip version 2.0.0; the three numbers were measured on models trained between these two.
+Details are in the [experiment log](EXPERIMENTS.md), section 23.
 
 ## Results
 
 **95.5 %** of the main test and **91.9 %** of the hard groups are solved, 3,228 simulator tasks in total.
+
+<p align="center">
+  <img src="docs/figures/v2-demo.gif" alt="The robot arm picks up an apple behind a mug and puts it in a bowl" width="520"><br>
+  <em>"put the apple in the bowl", no helper</em>
+</p>
 
 <p align="center">
   <img src="docs/figures/v2-results.svg" alt="Success rates of version 2.0.0 in the main test and in the hard groups" width="100%">
@@ -191,6 +222,7 @@ docs/                      figures, instruction table, conventions of version 1 
 tests/                     unit tests of both versions
 EXPERIMENTS.md             every experiment: sections 0 to 14 version 1, from section 15 version 2
 CHANGELOG.md               what changed between the releases
+CONTRIBUTING.md            how to help, good places to start
 ```
 
 ## Versions
@@ -202,6 +234,13 @@ CHANGELOG.md               what changed between the releases
 
 Planned: about 300 kinds of objects and free sentences (2.1), new skills such as pushing, stacking and drawers (2.2), a larger model
 and the final test in the 20 unused rooms (3.0).
+
+## Contributing
+
+Questions, ideas and sentences that make the robot fail are welcome as an [issue](https://github.com/Ahmed-Hammoda/instruction-to-action/issues).
+[CONTRIBUTING.md](CONTRIBUTING.md) lists good places to start. If the project is useful to you, a star helps other people find it.
+
+To cite it, use "Cite this repository" on the GitHub page ([CITATION.cff](CITATION.cff)).
 
 ## Credits
 
