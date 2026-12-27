@@ -62,13 +62,14 @@ def meant(names, places, point):
     return names[int(far.argmin())] if far.min() < 0.07 else "nothing"
 
 
-def simulator(pipe, split, combos, film, lesson="", min_turn=0, objects=(), relation="", own_end=False, new=False, arms=()):
+def simulator(pipe, split, combos, film, lesson="", min_turn=0, objects=(), relation="", own_end=False, new=False, arms=(), where="houses"):
     """One simulator in its own process. Gets a seed or a list of actions, answers with what the robot sees."""
     from ita_policy.held_out import choose_words
     from ita_sim import EnvConfig, HouseEnv, SceneError, lessons
+    from ita_sim.places import place_name
     from ita_sim.scene import WRIST_CAM
     from ita_sim.tasks import NEXT_TO, ROUND, new_words
-    env = HouseEnv(EnvConfig(split=split, wide=bool(arms), **(dict(hold_steps=10**9) if own_end else {})))         # own_end: only the policy ends a task
+    env = HouseEnv(EnvConfig(split=split, wide=bool(arms), stand=bool(arms), where=where, **(dict(hold_steps=10**9) if own_end else {})))         # own_end: only the policy ends a task
     while (job := pipe.recv()) is not None:
         kind, x = job
         done, info = False, {}
@@ -119,7 +120,7 @@ def simulator(pipe, split, combos, film, lesson="", min_turn=0, objects=(), rela
             info = dict(seed=seed, arm=env.cfg.arm, success=ok, hits=info["hits"], steps=info["steps"], lifted=ok or 0 in up,
                         right=ok or closed_at == 0 or bool(up and up[0] == 0), wrong_lifted=any(i > 0 for i in up),
                         there=there if there is None else ok or there,
-                        room=env.scene.room, command=t.command, task=t.relation or "pick", object=t.target.item.word, model=t.target.item.name,
+                        room=env.scene.room, site=place_name(env.scene.room), base=env.base or "thin pillar", command=t.command, task=t.relation or "pick", object=t.target.item.word, model=t.target.item.name,
                         place=t.dest.item.word if t.dest else "", objects=extra, turn=turn, long=long,
                         said_done=kind == "end", turned=round(turned), tipped=round(tipped), closed_at="" if closed_at is None else env.scene.placed[closed_at].word,
                         first_up=env.scene.placed[up[0]].word if up else "", fell=[p.word for p in stood if env.scene.tilt(p) > 45])
@@ -161,6 +162,7 @@ def main():
     p.add_argument("--lesson", default="", help="swap, twins, crowded, second or lying: see ita_sim/lessons.py")
     p.add_argument("--new-objects", action="store_true", help="the wanted object is of a kind the policy has never seen")
     p.add_argument("--arms", default="", help="version 3: these arms in turn, with commas, and the wide choice of cameras and stands")
+    p.add_argument("--where", default="houses", choices=("houses", "places", "all"), help="houses, workplaces (ita_sim/places.py) or all of them")
     p.add_argument("--sim-python", default="", help="another Python for the simulators, when MuJoCo and the policy need different ones")
     p.add_argument("--min-turn", type=float, default=0, help="only tasks in which the hand must turn at least so many degrees")
     p.add_argument("--objects", default="", help="only these wanted objects, with commas")
@@ -185,7 +187,7 @@ def main():
     ctx, sims = mp.get_context("spawn"), []
     for _ in range(a.workers):
         ours, theirs = ctx.Pipe()
-        args = (a.split, a.combos, a.film, a.lesson, a.min_turn, tuple(filter(None, a.objects.split(","))), a.relation, a.own_end, a.new_objects, tuple(filter(None, a.arms.split(","))))
+        args = (a.split, a.combos, a.film, a.lesson, a.min_turn, tuple(filter(None, a.objects.split(","))), a.relation, a.own_end, a.new_objects, tuple(filter(None, a.arms.split(","))), a.where)
         if a.sim_python:
             proc = subprocess.Popen([os.path.expanduser(a.sim_python), __file__, "--simulator", str(theirs.fileno()), json.dumps(args)],
                                     pass_fds=[theirs.fileno()])
@@ -268,7 +270,7 @@ def main():
                    turn_30_or_more=share([r for r in results if r["turn"] >= 30], "success"),
                    clean=float(np.mean([r["success"] and not r["hits"] for r in results])),
                    object_cm=float(np.nanmean([c[0] for c in cm])), minutes=round((time.time() - t0) / 60, 1))
-    for key in ("arm", "task", "object"):
+    for key in ("arm", "site", "base", "task", "object"):
         summary[key] = {w: share([r for r in results if r[key] == w], "success") for w in sorted({r[key] for r in results})}
     print(json.dumps(summary, indent=1))
     out = Path(a.out) if a.out else Path(a.model).with_name(f"eval_{Path(a.model).stem}_{a.split}{'' if a.combos == 'all' else '_' + a.combos}.json")

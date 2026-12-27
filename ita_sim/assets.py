@@ -44,18 +44,33 @@ def room_split(room: int) -> str:
     return "train" if n <= 20 else "val" if n <= 25 else "test"
 
 
-def list_rooms(split: str | None = None) -> list[int]:
+def list_rooms(split: str | None = None, where: str = "houses") -> list[int]:
+    """where: houses (the downloaded rooms), places (the workplaces of places.py) or all."""
+    from ita_sim import places
     found = []
+    if where != "houses":
+        found = [r for r in places.rooms() if split is None or room_split(r) == split]
+        if where == "places":
+            return found
+    more, found = found, []
     for p in (assets_dir() / "scenes/ithor").glob("FloorPlan*_physics.xml"):
         m = re.fullmatch(r"FloorPlan(\d+)_physics", p.stem)
         if m and p.exists():
             found.append(int(m[1]))
-    return sorted(r for r in found if r not in NO_PLACE and (split is None or room_split(r) == split))
+    return sorted(r for r in found if r not in NO_PLACE and (split is None or room_split(r) == split)) + more
+
+
+def room_spec(room: int) -> mujoco.MjSpec:
+    """The empty room: from its file, or built by places.py."""
+    from ita_sim import places
+    return places.build(room) if room >= places.FIRST else mujoco.MjSpec.from_file(str(room_xml(room)))
 
 
 @lru_cache(maxsize=8)
 def room_objects(room: int) -> dict:
     """Body name -> {category, is_static, ...} for everything in the room."""
+    if room >= 500:
+        return {}                                         # nothing is loose in the workplaces
     p = assets_dir() / f"scenes/ithor/FloorPlan{room}_physics_metadata.json"
     return json.loads(p.read_text())["objects"]
 
@@ -122,12 +137,50 @@ NEW_KINDS = {k.word: k for k in [
     Kind("dumbbell", "Dumbbell", 0.50, max_width=0.07),
     Kind("ball", "Basketball", 0.06, max_width=0.066, small=True),
 ]}
-ALL_KINDS = {**KINDS, **NEW_KINDS}
+# Things for the workplaces, made by our own code (parts.py) in their real sizes. Again a list of their own.
+WORK_KINDS = {k.word: k for k in [
+    Kind("gear", "made", 0.30, floor=FLAT, small=True),
+    Kind("shaft", "made", 0.45),
+    Kind("hex nut", "made", 0.25, small=True),
+    Kind("bolt", "made", 0.35, small=True),
+    Kind("bearing", "made", 0.20, floor=FLAT, small=True),
+    Kind("metal block", "made", 0.30),
+    Kind("valve", "made", 0.35, grab=0.030),
+    Kind("battery", "made", 0.14, small=True),
+    Kind("screwdriver", "made", 0.10),
+    Kind("tape roll", "made", 0.10),
+    Kind("cardboard box", "made", 0.12),
+    Kind("sample tube", "made", 0.05),
+    Kind("beaker", "made", 0.12),
+    Kind("pill bottle", "made", 0.06),
+    Kind("medicine box", "made", 0.05),
+    Kind("tray", "made", 0.25, grasp="none", holds="on"),
+]}
+# What the real cases of cases.py need besides these objects (fixtures.py). They are never picked up.
+FIXTURES = {k.word: k for k in [Kind(w, "made", kg, grasp="none", holds=h) for w, kg, h in (
+    ("box", 0.6, "in"), ("red box", 0.8, "in"), ("pin", 1.5, "on"), ("device", 0.8, ""), ("pipe valve", 2.0, ""), ("button panel", 1.5, ""), ("toolbox", 2.0, ""),
+    ("machine", 9.0, ""), ("tester", 2.0, ""), ("green bin", 0.4, "in"), ("red bin", 0.4, "in"), ("kit tray", 0.4, ""), ("rack", 0.4, ""), ("pallet", 0.8, ""))]}
+# Real things from an open library, chosen by hand (library.json with the names of the authors; scripts/v3_get_objects.py gets them).
+LIBRARY = json.loads(Path(__file__).with_name("library.json").read_text())
+LIB_KINDS = {w: Kind(w, "library", k["kg"], small=k.get("small", False), floor=FLAT) for w, k in LIBRARY.items()}
+ALL_KINDS = {**KINDS, **NEW_KINDS, **WORK_KINDS, **FIXTURES, **LIB_KINDS}
+# Never in any demo, not even beside the wanted object: with these a test shows what the policy does with a kind it never saw.
+HIDDEN = ("donut", "stapler", "toy train", "wrench", "banana", "padlock", "computer mouse", "cheese", "power drill", "binoculars")
 # About 1 cm thick (keys: 7 mm): the fingers close but the scripted teacher does not get them up yet, so no task asks for them.
 TOO_THIN = {"pen", "pencil", "fork", "spoon", "spatula", "keys"}
 # What must not be near them, because the same words would fit it too.
 NEW_CLASH = {"bottle": {"soap bottle", "spray bottle", "wine bottle"}, "pen": {"pencil"}, "pencil": {"pen"},
-             "spoon": {"ladle"}, "vase": {"cup"}, "bar of soap": {"soap bottle", "sponge"}}
+             "spoon": {"ladle"}, "vase": {"cup"}, "bar of soap": {"soap bottle", "sponge"},
+             "pill bottle": {"bottle", "soap bottle", "spray bottle", "wine bottle"}, "medicine box": {"cardboard box", "tissue box"},
+             "cardboard box": {"medicine box", "tissue box"}, "beaker": {"cup"}}
+# The same for the library, in groups of which only one may be on the table.
+ALIKE = [("ball", "baseball", "tennis ball", "golf ball", "christmas ornament"), ("golf ball", "egg"), ("bottle", "thermos", "spray can"), ("spray bottle", "spray can"),
+         ("camera", "security camera", "camera lens"), ("camera lens", "binoculars"), ("glasses", "sunglasses", "goggles"), ("toy car", "toy truck", "toy bus", "toy train"),
+         ("game console", "game controller", "remote control", "phone", "radio", "walkie-talkie"), ("radio", "speaker"), ("watch", "pocket watch", "compass", "alarm clock"),
+         ("bolt", "screw"), ("soda can", "food can", "spray can"), ("milk carton", "cardboard box", "tissue box", "medicine box"), ("valve", "faucet", "pipe fitting"),
+         ("paintbrush", "hairbrush"), ("bread", "croissant"), ("donut", "cookie"), ("phone", "hard drive", "book"), ("stone", "potato", "walnut", "seashell", "avocado"),
+         ("tomato", "bell pepper"), ("onion", "garlic"), ("statue", "chess piece", "toy frog", "toy bird"), ("gear", "wheel"), ("ring", "bearing", "hex nut"), ("brick", "metal block", "eraser"),
+         ("candle", "lantern"), ("cup", "beaker"), ("hammer", "wrench"), ("pie", "cheese"), ("soda can", "battery"), ("cupcake", "ice cream", "mushroom"), ("tape roll", "tape measure"), ("lighter", "eraser")]
 # Same shape, only the powder inside is a little darker, and from above there is no difference at all.
 SAME_LOOK = {"salt shaker": "pepper shaker", "pepper shaker": "salt shaker"}
 # the rooms' own objects use other category names
@@ -156,6 +209,7 @@ class Item:
     hi: tuple
     split: str
     scale: float              # makes it graspable (Kind.max_width)
+    hold: tuple = ()          # library: ways to hold it, the best first: x, y, height, turn of the fingers, width, room between open fingers (before scaling)
 
     @property
     def size(self) -> np.ndarray:
@@ -231,6 +285,50 @@ def _index(new: bool = False) -> tuple:
         tmp.write_text(json.dumps([asdict(i) for i in build_index(NEW_KINDS if new else KINDS)]))
         tmp.replace(f)
     return tuple(Item(**r) for r in json.loads(f.read_text()))
+
+
+@lru_cache(maxsize=None)
+def work_items(word: str, split: str | None = None, option: str = "") -> list[Item]:
+    """The versions of one of WORK_KINDS or FIXTURES. Every fourth one is kept for tests. option: see parts.Part."""
+    from ita_sim import parts
+    found = []
+    for i in range(parts.MODELS):
+        lo, hi = parts.measure(word, i, option)
+        found.append(Item(word, f"{word.replace(' ', '_')}_{i}", f"made/{word}/{i}/{option}", tuple(lo.round(5).tolist()), tuple(hi.round(5).tolist()), "test" if i % 4 == 3 else "train", 1.0))
+    return [i for i in found if split is None or i.split == split]
+
+
+def alike(word: str) -> set[str]:
+    """Words that could mean the same thing on a table as this one."""
+    found = set(NEW_CLASH.get(word, ())) | {w for w, others in NEW_CLASH.items() if word in others}
+    return (found | {w for group in ALIKE if word in group for w in group}) - {word}
+
+
+@lru_cache(maxsize=1)
+def _library() -> dict:
+    f, found = assets_dir() / "objects/library/index.json", {}
+    if not f.exists():
+        raise FileNotFoundError("run scripts/v3_get_objects.py first")
+    for word, rows in json.loads(f.read_text()).items():
+        for i, (name, r) in enumerate(sorted(rows.items())):
+            path = f"objects/library/{word.replace(' ', '_')}/{name}/{name}.xml"
+            found.setdefault(word, []).append(Item(word, f"{word.replace(' ', '_')}_{i}", path, tuple(r["lo"]), tuple(r["hi"]), "test" if i % 4 == 3 else "train",
+                                                   r["scale"], tuple((x, y, z + r["low"], a, *w) for x, y, z, a, *w in r["holds"])))
+    return found
+
+
+def lib_items(word: str, split: str | None = None) -> list[Item]:
+    """Models of one of LIB_KINDS. Every fourth one is kept for tests."""
+    return [i for i in _library().get(word, ()) if split is None or i.split == split]
+
+
+def object_spec(item: Item) -> mujoco.MjSpec:
+    """The object alone: from its file, or built by parts.py."""
+    if item.path.startswith("made/"):
+        from ita_sim import parts
+        _, word, number, option = item.path.split("/")
+        return parts.build(word, int(number), option)
+    return mujoco.MjSpec.from_file(str(assets_dir() / item.path))
 
 
 def items(word: str | None = None, split: str | None = None) -> list[Item]:

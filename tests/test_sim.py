@@ -16,6 +16,9 @@ except FileNotFoundError:
     ROOMS = []
 needs_assets = pytest.mark.skipif(not ROOMS, reason="rooms not downloaded")
 needs_arms = pytest.mark.skipif(not ROOMS or not (assets.assets_dir() / "arms").exists(), reason="other arms not downloaded")
+needs_places = pytest.mark.skipif(not ROOMS or not (assets.assets_dir() / "arms").exists() or not (assets.assets_dir() / "places").exists(),
+                                 reason="models of the workplaces not downloaded")
+needs_library = pytest.mark.skipif(not ROOMS or not (assets.assets_dir() / "objects/library/index.json").exists(), reason="object library not downloaded")
 
 
 def test_room_split_has_no_overlap():
@@ -55,6 +58,33 @@ def test_new_objects_are_really_new():
         assert rel != "in" or assets.NEW_KINDS[a].small
         text = tasks.command(rng, "place" if b else "pick", a, b, rel)
         assert take_apart(text) == (a, rel or "pick up", b or "")    # the policy can read the sentence
+
+
+def test_all_kinds_together():
+    from ita_policy.encoders import take_apart
+    lists = [set(x) for x in (assets.KINDS, assets.NEW_KINDS, assets.WORK_KINDS, assets.FIXTURES, assets.LIB_KINDS)]
+    assert len(set.union(*lists)) == sum(map(len, lists)) == len(assets.ALL_KINDS)      # every word means one kind
+    named = {w for g in assets.ALIKE for w in g}
+    assert named <= set(assets.ALL_KINDS) and set(assets.HIDDEN) <= set(assets.LIB_KINDS)
+    assert all(m["author"] and "NC" not in m["licence"] for k in assets.LIBRARY.values() for m in k["models"])
+    rng, left_out = np.random.default_rng(0), [("shoe", None, "")]
+    seen = [tasks.many_words(rng, left_out) for _ in range(6000)]
+    assert len({a for a, _, _ in seen}) > 110 and {r for _, _, r in seen} == {"", "on", "in", "next to"}
+    for a, b, rel in seen:
+        assert not {a, b} & set(assets.HIDDEN) and b not in assets.alike(a) and a != b and (b is None) == (rel == "")
+        assert rel in ("", "next to") or assets.ALL_KINDS[b].holds == rel
+    for a, b, rel in seen[:2000]:
+        assert take_apart(tasks.command(rng, "place" if b else "pick", a, b, rel, many=True)) == (a, rel or "pick up", b or "")
+
+
+@needs_library
+def test_the_library_is_complete():
+    for word in assets.LIB_KINDS:
+        found = assets.lib_items(word)
+        assert len(found) >= 3 and assets.lib_items(word, "train") and all(i.hold for i in found), word
+        for i in found:
+            assert i.size[:2].max() < 0.21 and i.size[2] < 0.18 and all(0 < h[4] * i.scale < 0.07 for h in i.hold)
+        assert not {i.name for i in assets.lib_items(word, "train")} & {i.name for i in assets.lib_items(word, "test")}
 
 
 def test_next_to_counts_only_when_the_right_object_was_moved():
@@ -116,6 +146,33 @@ def test_teacher_lifts_a_new_object():
     assert Expert(env).run()["success"]
 
 
+def test_workplace_objects_are_complete():
+    from ita_policy.encoders import take_apart
+    from ita_sim import parts
+    assert set(parts.MAKE) == set(assets.WORK_KINDS) and not set(assets.WORK_KINDS) & (set(assets.KINDS) | set(assets.NEW_KINDS))
+    for word, kind in assets.WORK_KINDS.items():
+        found = assets.work_items(word)
+        assert len(found) == parts.MODELS and {i.split for i in found} == {"train", "test"}
+        text = tasks.command(np.random.default_rng(0), "place", word, "tray", "on")
+        assert take_apart(text) == (word, "on", "tray")
+        for i in found:
+            assert abs(i.lo[2]) < 1e-3 and (kind.grasp == "none" or i.size[:2].min() < 0.075)      # stands at height 0 and fits between the fingers
+    m = assets.object_spec(assets.work_items("gear")[0]).compile()
+    same = assets.object_spec(assets.work_items("gear")[0]).compile()
+    assert np.array_equal(m.mesh_vert, same.mesh_vert) and m.jnt_type[0] == mujoco.mjtJoint.mjJNT_FREE
+
+
+@needs_assets
+def test_teacher_puts_a_workplace_object_on_the_tray():
+    env = HouseEnv(EnvConfig(images=False, max_extra=1, object_split="train"))
+    good = 0
+    for seed in range(3):                                            # two of three are enough
+        env.reset(seed, room=ROOMS[0], words=("battery", "tray", "on"))
+        assert env.task.target.item.split == env.task.dest.item.split == "train"
+        good += Expert(env).run()["success"]
+    assert good >= 2
+
+
 @needs_assets
 def test_inverse_kinematics_reaches_the_pose():
     kin = Kinematics()
@@ -166,7 +223,8 @@ def test_doing_nothing_does_not_succeed():
         while not done:
             obs, done, info = env.step([0, 0, 0, 0, 0, 0, -1])
         assert not info["success"] and info["hits"] == 0
-        assert set(obs) == {"command", "q", "hand_pos", "hand_rot", "grip", "path"}      # nothing from the simulator's truth
+        assert set(obs) == {"command", "q", "hand_pos", "hand_rot", "grip", "path", "belt"}      # nothing from the simulator's truth
+        assert not np.any(obs["belt"])                            # the speed that a belt reports; there is none here
     env.close()
 
 
@@ -456,9 +514,52 @@ def test_other_arms_move_like_the_franka(arm):
 
 
 @needs_arms
+@pytest.mark.parametrize("arm", ["franka", "ur5e", "crx5", "iiwa", "xarm7", "so101"])
+def test_arm_stands_on_its_pillar(arm):
+    """The lowest visible point of the arm is at the top of the pillar: no gap, and not sunk into it."""
+    from ita_sim.arms import ARMS, robot_spec
+    m = robot_spec(arm).compile()
+    d = mujoco.MjData(m)
+    mujoco.mj_forward(m, d)
+    low = np.inf
+    for g in np.flatnonzero((m.geom_type == mujoco.mjtGeom.mjGEOM_MESH) & (m.geom_group <= 2)):
+        if not m.body(m.geom_bodyid[g]).name.startswith("gripper/"):
+            i = m.geom_dataid[g]
+            v = m.mesh_vert[m.mesh_vertadr[i]:m.mesh_vertadr[i] + m.mesh_vertnum[i]]
+            low = min(low, (v @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g])[:, 2].min())
+    assert abs(low - ARMS[arm].foot) < 0.005
+
+
+@needs_arms
+@pytest.mark.parametrize("arm, seed, room, base", [("xarm7", 24, 405, "stand"), ("so101", 25, 212, "stand"), ("ur5e", 26, 212, "cabinet"),
+                                                   ("iiwa", 27, 212, "frame"), ("crx5", 28, 212, "mobile")])
+def test_base_changes_only_the_look(arm, seed, room, base):
+    """The arm and the objects are where they are with the thin pillar, and the base touches nothing."""
+    from ita_sim import bases
+    from ita_sim.scene import Scene
+    env = HouseEnv(EnvConfig(images=False, arm=arm, wide=True))
+    for k in range(20):                                          # until the floor is free where the base would be
+        env.reset(seed + 100 * k, room=room, skill="place")
+        if bases.fits(env._maps[room], env.scene.spot, base, env.scene.spot.base[2] + env.kind.foot):
+            break
+    else:
+        pytest.fail("no free floor for this base")
+    thin, B = env.scene, mujoco.mjtObj.mjOBJ_BODY
+    s = Scene(env._maps[room], thin.spot, thin.placed, arm=arm, base=base)
+    own = [g for g in range(s.m.ngeom) if s.name(B, s.m.geom_bodyid[g]) == "robot_0/pedestal"]
+    assert s.is_robot[own].all() and (s.m.geom_contype[own] != 0).any()
+    assert not [1 for g, h, _ in s.contacts() if s.is_robot[g] != s.is_robot[h]]
+    assert s.m.nq == thin.m.nq and s.m.nbody == thin.m.nbody + 1
+    for i in range(thin.m.nbody):
+        if thin.name(B, i):
+            assert np.allclose(s.m.body(thin.name(B, i)).pos, thin.m.body_pos[i], atol=1e-6), thin.name(B, i)
+    env.close()
+
+
+@needs_arms
 @pytest.mark.parametrize("arm, seed, room", [("crx5", 730001, 2), ("so101", 730005, 302)])
 def test_teacher_works_with_other_arms(arm, seed, room):
-    env = HouseEnv(EnvConfig(images=False, arm=arm, wide=True))
+    env = HouseEnv(EnvConfig(images=False, arm=arm, wide=True, stand=True))
     good = 0
     for k in range(3):
         try:
@@ -468,3 +569,112 @@ def test_teacher_works_with_other_arms(arm, seed, room):
         good += Expert(env, rng=np.random.default_rng(k)).run()["success"]
     env.close()
     assert good >= 1
+
+
+def test_workplaces_have_their_own_test_rooms():
+    from ita_sim import places
+    parts = {s: set(assets.list_rooms(s, "places")) for s in ("train", "val", "test")}
+    assert [len(x) for x in parts.values()] == [220, 55, 55]
+    assert len(set.union(*parts.values())) == 330 and set(places.BASE) == set(places.KINDS)
+
+
+@needs_places
+@pytest.mark.parametrize("kind", range(5, 16))
+def test_teacher_works_in_every_workplace(kind):
+    """The arm stands on the base of this place, or on the steel stand, and does its task."""
+    from ita_sim import places
+    arm = ("franka", "ur5e", "crx5", "iiwa", "xarm7", "so101")[kind % 6]
+    env, good = HouseEnv(EnvConfig(images=False, arm=arm, wide=True, stand=True, where="places")), 0
+    for k in range(4):
+        try:
+            env.reset(760000 + 10 * kind + k, room=100 * kind + 1 + k, tries=8)
+        except SceneError:
+            continue
+        assert env.base in (places.BASE[kind], "stand")
+        good += Expert(env, rng=np.random.default_rng(k)).run()["success"]
+    env.close()
+    assert good >= 2
+
+
+@needs_places
+def test_same_number_gives_the_same_workplace():
+    from ita_sim import places
+    a, b, c = (places.build(r).compile() for r in (604, 604, 605))
+    assert a.ngeom == b.ngeom and np.array_equal(a.geom_pos, b.geom_pos) and np.array_equal(a.geom_rgba, b.geom_rgba)
+    assert a.ngeom != c.ngeom or not np.array_equal(a.geom_pos, c.geom_pos)
+
+
+@needs_places
+@pytest.mark.parametrize("where, room", [("places", 803), ("houses", 212)])
+def test_new_places_are_saved_and_replayed(tmp_path, where, room):
+    from ita_sim.record import folder, make_demo, replay_demo
+    env = HouseEnv(EnvConfig(arm="ur5e", wide=True, stand=True, where=where, rooms=(room,)))
+    row = next(r for r in (make_demo(env, s, tmp_path) for s in range(770000, 770012)) if r["saved"])
+    assert row["room"] == room and row["where"] == where and row["base"] == env.base
+    other = HouseEnv(EnvConfig(images=False))                    # starts in the houses, with the arm and pillar of version 2
+    ok, gap = replay_demo(other, folder(tmp_path, row["seed"]))
+    assert ok and gap < 1e-6
+    env.close(), other.close()
+
+
+@needs_places
+@pytest.mark.parametrize("case", ["pack", "sort", "fit", "battery", "valve", "button", "toolbox", "machine", "test", "kit", "rack", "stack", "feed"])
+def test_teacher_does_every_real_case(case):
+    """Within a few tries, and the same seed gives exactly the same run again."""
+    env = HouseEnv(EnvConfig(images=False, wide=True, stand=True, where="places", arm="ur5e"))
+    for seed in range(8_100_000, 8_100_006):
+        ends = []
+        for _ in range(2):
+            env.reset_case(seed, case)
+            assert not env.task.done(env.scene)
+            r = Expert(env).run(actions=env.task.teach(Expert(env)))
+            ends.append(env.scene.d.qpos.copy())
+            if not r["success"]:
+                break
+        if r["success"]:
+            assert np.allclose(*ends, atol=1e-9)
+            break
+    else:
+        pytest.fail(f"the teacher never did {case}")
+    env.close()
+
+
+@needs_places
+def test_belt_carries_the_parts_and_brings_them_back():
+    env = HouseEnv(EnvConfig(images=False, wide=True, stand=True, where="places", arm="franka"))
+    env.reset_case(8_100_010, "sort")
+    s, t = env.scene, env.task
+    p, before = t.row[len(t.row) // 2], [s.centre(q)[0] for q in t.row]
+    for _ in range(45):
+        env.step(np.r_[np.zeros(6), -1.0])
+    moved = s.centre(p)[0] - before[len(t.row) // 2]
+    assert 0.7 * t.fast * 3 < moved < 1.05 * t.fast * 3
+    assert all(abs(s.centre(q)[0]) <= t.belt["turn"] + 0.05 for q in t.row)
+    env.close()
+
+
+@needs_places
+@pytest.mark.parametrize("case, arm", [("pack", "ur5e"), ("machine", "franka")])
+def test_a_real_case_is_saved_and_replayed(tmp_path, case, arm):
+    from ita_policy.encoders import take_apart
+    from ita_sim.record import check_demo, folder, load_demo, make_demo, replay_demo
+    env = HouseEnv(EnvConfig(image_size=(96, 128), wide=True, stand=True, where="places", arm=arm))
+    for seed in range(5200, 5208):
+        row = make_demo(env, seed, tmp_path, 1.0, case=case, tries=3)
+        if row["saved"]:
+            break
+    d = load_demo(folder(tmp_path, seed), images=False)
+    assert row["case"] == case and row["relation"] == "case" and take_apart(row["command"]) and not check_demo(folder(tmp_path, seed))
+    assert (np.linalg.norm(d["belt"], axis=1).max() > 0.02) == (case == "pack")        # the line says how fast its belt runs
+    ok, far = replay_demo(HouseEnv(EnvConfig(images=False)), folder(tmp_path, seed))
+    assert ok and far < 1e-4
+
+
+@needs_library
+def test_full_mix_of_the_generator():
+    import sys
+    sys.path.insert(0, "scripts")
+    from v2_generate import FULL, recipe_full
+    rows = [recipe_full(s, ("franka", "so101")) for s in range(4000)]
+    assert abs(np.mean([r[1]["case"] for r in rows]) - FULL["case"]) < 0.03 and rows[0] == rows[1]
+    assert all(r[2] == "places" and r[3] for r in rows if r[1]["case"]) and not any(r[1]["case"] and r[1]["lesson"] for r in rows)

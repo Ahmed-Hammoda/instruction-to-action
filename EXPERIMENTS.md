@@ -2617,3 +2617,127 @@ Reading examples from the videos: 42 per second with one process, 123 with four,
   1.26 m instead of 0.5 to 1.8 m. The first 1,000 demos stay in the data as they are.
 - **Reading from the videos on the server:** 472 examples per second with 16 processes when no file is in memory, 553 when all are. Needed: about 320.
 - **Speed of the 100M training there:** 1.25 steps per second with batches of 256 (240 steps, then thrown away). 100,000 steps take about 22 hours without the checks.
+
+### Look at the environments (27 December 2026)
+
+- **Rooms.** 111 room files, all from houses (kitchens, living rooms, bedrooms, bathrooms). 8 have no place for the arm. Used: 72 for training, 20 for checks, 11 kept for the final test. There is no factory, warehouse, laboratory, hospital or office.
+- **Fault found.** The model of the xArm7 has its base 12 cm above its origin, so the arm floated above its pillar. Only the look is wrong: positions and movements are right. The demos made so far have this fault in the pictures of the xArm7.
+- **Wide stand** (`EnvConfig.stand`, saved in every demo; off = the old thin pillar): plate of 34 to 54 cm with bolts, ribs, tube, mounting plate. Only the tube takes part in the physics. Trial on the server: 60 demos made, 0 broken, 20 of 20 replays exact. All 39 simulation tests passed before the setting was added; after it, the 17 tests that touch the stand passed. Not used in the running demos yet.
+- **Replays.** 56 of 60 of the first demos are rebuilt exactly. The other 4 (all SO-101) get another wording of the same instruction, with the old code too, so the stand is not the reason.
+- **Bases with wheels.** Share of the robot places in the training rooms (40 rooms, 12 tries each) with enough free floor:
+
+| Base | Kitchen | Living room | Bedroom | Bathroom |
+|---|---|---|---|---|
+| Cabinet or frame on wheels, 62 x 52 cm | 65 % | 64 % | 49 % | 61 % |
+| Mobile robot, 72 x 50 cm | 49 % | 39 % | 36 % | 46 % |
+
+- `scripts/v3_show.py` opens the environments one by one, or makes videos of them.
+
+### Workplaces for the arms (27 December 2026)
+
+Ten kinds of workplace, 30 versions of each, built by code (`ita_sim/places.py`). They follow places where these arms are really used; sources in [REFERENCES.md](REFERENCES.md).
+Split as for the houses: 200 for training, 50 for checks, 50 kept for the final test. Not used in the running demos yet.
+
+**Teacher in the training versions** (406 tasks, no trained model; a task counts when it is solved and nothing else was touched):
+
+| Arm | Solved | | Place | Solved | Base used there |
+|---|---|---|---|---|---|
+| Franka FR3 | 95 % | | Machine tending | 93 % | steel stand |
+| UR5e | 97 % | | Production line | 90 % | steel stand |
+| FANUC CRX-5iA | 81 % | | Assembly bench | 90 % | frame |
+| KUKA iiwa 14 | 98 % | | Packing station | 88 % | mobile robot |
+| xArm7 | 90 % | | Test bench | 93 % | frame |
+| SO-101 | 88 % | | Chemistry laboratory | 90 % | mobile robot |
+| | | | Blood laboratory | 100 % | cabinet |
+| | | | Hospital room | 92 % | cabinet |
+| | | | Coffee kiosk | 87 % | steel stand |
+| | | | Classroom | 92 % | frame |
+
+- 37 to 42 tasks per place and 65 to 70 per arm, so one value can be off by about 10 points.
+- A scene was found for every seed. Where the base of a place does not fit after six tries, the arm stands on the steel stand. SO-101 always stands on the table.
+- In houses: cabinet in kitchens and bathrooms, mobile robot in living rooms, frame in bedrooms.
+- After this check only colours, floors and light were changed, and the hospital rooms got clean walls.
+- **Speed.** On the server a look takes 3 to 7 ms in the workplaces and in the houses. The physics is 10 to 20 times faster in the workplaces, because fewer things touch each other. On the laptop drawing is much slower (machine tending 2.5 s per look, kitchen 0.4 s). Shadows and one reflecting floor cost most of it; not solved.
+- **Limit.** The objects that the arm moves are still the household objects (cup, apple, plate). Parts, tubes and boxes in the workplaces are fixed scenery.
+- **Trial of the demos** (server, temporary folder, houses and workplaces together): 193 tries gave 120 demos (62 %; 27 of the other tries were left out on purpose, because their combinations are kept for tests). 0 broken, 30 of 30 replays exact, 2,180 per hour with 4 workers next to the running demos. 81 of the 120 were in workplaces.
+- **Old demos with the new code:** 60 of 60 demos of part 1 replay exactly.
+- **Tests:** all simulation, model and app tests pass. The tests of the workplaces ran on the laptop, the others on the server.
+
+### Objects for the workplaces (27 December 2026)
+
+The limit above is now being removed: 15 objects that the arms really handle in such places, and a tray to put them on. All are made by our own code (`ita_sim/parts.py`), in real sizes, 8 versions of each (6 for training, 2 kept for tests).
+
+- Factory: gear, shaft, hex nut, bolt, bearing, metal block, valve. Assembly and tests: battery, screwdriver, tape roll. Packing: cardboard box. Laboratory: sample tube, beaker. Hospital: pill bottle, medicine box.
+- **They stand still.** All 128 versions tilt at most 0.3 degrees and do not slide.
+- **Teacher, 163 tasks in the workplaces: 148 solved (91 %).** Franka 23/26, UR5e 26/26, CRX-5iA 27/30, iiwa 26/26, xArm7 22/26, SO-101 24/29. Pick 48/51, on the tray 50/56, next to 50/56.
+
+| Object | Solved | Object | Solved | Object | Solved |
+| --- | --- | --- | --- | --- | --- |
+| battery | 12/12 | pill bottle | 10/10 | hex nut | 9/10 |
+| cardboard box | 12/12 | medicine box | 9/9 | bearing | 9/11 |
+| metal block | 12/12 | tape roll | 11/12 | sample tube | 9/11 |
+| valve | 12/12 | bolt | 10/11 | screwdriver | 9/12 |
+| shaft | 9/10 | gear | 8/9 | beaker | 7/10 |
+
+- With 9 to 12 tasks per object, one value can be off by 20 points or more.
+- **First try and what was changed.** In a short test of 34 tasks the fingers pressed on the table with the hex nut (0 of 3) and the screwdriver (1 of 3). They now hold these two and the valve a little higher.
+- **Not done yet:** the demo generator does not ask for these objects by itself. That comes after the look is approved.
+
+### Real cases: moving line, assembly, repair (27 December 2026)
+
+Work that is more than one pick and place, or that moves something without picking it up (`ita_sim/cases.py`, `ita_sim/fixtures.py`). New places for it: 30 moving lines (1601-1630), 30 small ones for the SO-101 (1701-1730) and 30 repair workshops (1501-1530), split like all others.
+
+- **The belt** really carries the parts by friction, 5 to 12 cm/s (2 to 5 cm/s on the small one). About one in three belts waits when a part is in front of the arm.
+- **Teacher, 159 tasks, all six arms: 138 solved (87 %), 134 of them (84 %) without touching anything else.** Franka 24/24, UR5e 21/22, CRX-5iA 20/24, iiwa 23/24, xArm7 24/27, SO-101 26/38.
+
+| Case | Example | Solved |
+| --- | --- | --- |
+| pack | "put the bolts in the box" (a full box is 4 parts, 1 to 3 are missing) | 24/28 |
+| sort | "take the rusty gear off the line and put it in the red box" | 24/27 |
+| fit | "put the bearing on the pin" | 24/27 |
+| battery | "change the battery" (old one out, new one in) | 16/16 |
+| valve | "close the valve", "open the valve" | 20/23 |
+| button | "press the green button" | 21/23 |
+| toolbox | "close the toolbox" | 9/15 |
+
+- **Left out:** the SO-101 does not get the battery (it needs about 1.5 mm) and the toolbox (too big).
+- **What was wrong first:** hinge limits were read as degrees; a fixed fixture touched its own button; the hand followed the belt 1 cm behind with the UR5e (the lead now corrects itself); the box of the small line stood outside the reach of the SO-101.
+- **Speed.** One extra friction pass (noslip) took 3/4 of the physics time on the line. It is off for belt scenes only.
+- **Laptop drawing.** Here one picture of the line takes about 4 s, and even without shadows and reflections about 0.7 s for 660 pieces, whatever their size. So the number of pieces costs the time. Videos were made on the server.
+- **Not known yet:** whether the policy can learn the moving belt. It sees one moment and the past path of its own hand, not the speed of the belt.
+- **Not done yet:** saving and replaying these cases as demos, the new sentences in the text part, and their share in the demo mix.
+
+### Six more cases, 87 new kinds of objects and the full demo mix (27 December 2026)
+
+This closes the open points of the section above: cases are now saved and replayed as demos, the text part reads every sentence, and the cases have a fixed share in the mix.
+
+**Six new cases** after real jobs of such arms: load or unload a machine (also its door and start button), test station (red or green lamp, then the right bin), kit tray, tubes in a rack, stacking boxes, feeding a belt from a box. Together 13.
+
+**Better teacher.** 14 of the 21 failures before were poses that the arm cannot reach. The teacher now checks this first, looks for a better way to turn the hand, and tries the same scene again in up to 4 ways. Failed tries are never saved.
+
+| Teacher, 13 cases, six arms | Before | Now |
+| --- | --- | --- |
+| solved | 138/159 (87 %, 7 cases) | 114/117 (97 %) |
+
+- iiwa 17/17, Franka 20/21, UR5e 16/16, SO-101 16/18, xArm7 23/23, CRX-5iA 22/22. 107 on the first try. 2 more toolbox scenes had no place that the arm can reach.
+- The SO-101 does not get battery, toolbox, machine, rack and feed.
+
+**Belt speed as input.** One picture does not show speed. The policy can get the speed of the belt, as a real line measures it (`+belt`). It is saved in every demo and is zero without a belt. Not trained yet.
+
+**New objects.** 594 models of 91 kinds from Objaverse (packed by MolmoSpaces) were chosen by looking at pictures. All licences allow this use; authors are in `ita_sim/library.json`. `scripts/v3_get_objects.py` lets each one fall on a table, makes it as big as the hand can hold and computes where two fingers fit. Every 4th model is kept for tests, and 10 whole kinds are hidden from training: donut, stapler, toy train, wrench, banana, padlock, computer mouse, cheese, power drill, binoculars.
+
+| Picking them up, 3 tasks per model | Franka | SO-101 |
+| --- | --- | --- |
+| first version | 60 % (426/714, part of the models) | not tested |
+| holds through the middle, small feet below the object | 82 % (1430/1746) | 75 % (781/1047, part) |
+| plus softer contact and the full width for the fixed finger | 88 % (1531/1746) | 82 % (1241/1506) |
+
+- What was wrong: fingers held round things beside the middle, so they were squeezed out; uneven bottoms touched the table at two points only, trembled and sank in up to 6 mm; hard contacts at a few corners made dice and bricks spin away; the width of a hold was scaled twice.
+- 27 models that the Franka never picked up (thin or very flat) and 4 kinds with fewer than 3 models left (chain, crowbar, spark plug, toothbrush) are taken out. **Left: 87 kinds, 547 models.** With the 56 kinds from before: 143 kinds.
+- 80 models are too tall for the SO-101 and are not given to it.
+
+**Trial of the full mix** (server, test folder, 8 workers): 400 demos from 460 seeds (87 %; 11 more were left out on purpose for tests), 0 with a problem, 60 of 60 exact replays, about 3,900 per hour, 527 KB and 87 steps per demo. 217 of 400 were cases, 72 had a new object as the target. By arm: iiwa 65/70, UR5e 67/76, Franka 70/80, CRX-5iA 57/66, SO-101 69/82, xArm7 72/86. This was before the 27 models were taken out.
+
+**Part 1 of the demos is finished:** 39,667 demos, 14.1 GB, 0 with a problem, 60 of 60 exact replays. Houses and household objects only.
+
+**Tests** with the final 547 models: 80 of 80 simulator tests and 36 of 36 model tests pass (server).

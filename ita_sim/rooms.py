@@ -6,7 +6,7 @@ import mujoco
 import numpy as np
 from scipy import ndimage
 
-from ita_sim import assets
+from ita_sim import assets, places
 
 CELL = 0.04
 COLLISION = np.array([0, 0, 0, 1, 1, 1], np.uint8)       # geom groups that hold the physics shapes
@@ -16,6 +16,7 @@ NOT_A_TABLE = ("chair", "stool", "bed", "sofa", "ottoman", "sink", "toilet", "ba
                "stair", "microwave", "toaster", "coffeemachine", "fridge", "washing", "dryer", "door", "window")
 LOOSE_TABLES = ("DiningTable", "CoffeeTable", "SideTable", "Desk", "Dresser", "TVStand", "ShelvingUnit")
 VERSION = 7
+PLACE_VERSION = 1                                        # higher when places.py builds other places than before
 
 
 @dataclass
@@ -38,7 +39,7 @@ class RoomMap:
 
     def __init__(self, room: int):
         self.room = room
-        f = assets.cache_dir() / f"room_{room}_v{VERSION}.npz"
+        f = assets.cache_dir() / (f"place_{room}_v{PLACE_VERSION}.npz" if room >= places.FIRST else f"room_{room}_v{VERSION}.npz")
         if not f.exists():
             tmp = f.with_name(f"{f.stem}.{os.getpid()}.npz")
             np.savez_compressed(tmp, **self._scan())
@@ -50,7 +51,7 @@ class RoomMap:
         self.stand = ndimage.distance_transform_edt(self.floor) * CELL
 
     def _scan(self):
-        m = mujoco.MjModel.from_xml_path(str(assets.room_xml(self.room)))
+        m = mujoco.MjModel.from_xml_path(str(assets.room_xml(self.room))) if self.room < places.FIRST else places.build(self.room).compile()
         d = mujoco.MjData(m)
         for _ in range(500):                              # let the loose objects come to rest
             mujoco.mj_step(m, d)
@@ -62,6 +63,8 @@ class RoomMap:
         qpos = np.concatenate([d.qpos[a:a + w] for a, w in zip(m.jnt_qposadr, sizes)] or [np.zeros(0)])
 
         def usable(body):                                 # may objects be put on this body?
+            if self.room >= places.FIRST:
+                return _name(m, B, body).startswith("surface")
             chain, b, loose = "", body, False
             while b:
                 chain += _name(m, B, b).lower() + " "
@@ -132,6 +135,14 @@ class RoomMap:
             floor = lab == 1 + np.argmax(ndimage.sum(floor, lab, range(1, k + 1)))
         return dict(origin=lo, ground=ground, height=height, floor=floor, table=table & flat, joint_names=np.array(names),
                     joint_qpos=qpos, joint_size=np.array(sizes, int))
+
+    def free_around(self, xy, on_table=False) -> float:
+        """Radius of the free floor (or table) around a point, in metres."""
+        free = ndimage.distance_transform_edt(self.table) * CELL if on_table else self.stand
+        return float(free[tuple(np.clip(self.cell(xy), 0, np.array(free.shape) - 1))])
+
+    def cell(self, xy):
+        return np.floor((np.asarray(xy) - self.origin) / CELL).astype(int)
 
     def xy(self, ij):
         return self.origin + (np.asarray(ij) + 0.5) * CELL

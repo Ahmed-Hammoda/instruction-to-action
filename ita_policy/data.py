@@ -39,6 +39,7 @@ def _read_demo(path, quality=92, videos=False):
             Image.fromarray(d[c][t]).save(b, "JPEG", quality=quality)
             jpg.append(b.getvalue())
     rows = {k: d[k] for k in NUMBERS}
+    rows["belt"] = d["belt"] if "belt" in d else np.zeros((len(d["action"]), 3), np.float32)
     if "all_pos" in d:
         rows["all_pos"] = d["all_pos"]
     rows["learn"] = d["learn"] > 0 if "learn" in d else np.ones(len(d["action"]), bool)
@@ -84,14 +85,16 @@ def valid_steps(pushed, learn, t, end, horizon):
     return ok
 
 
-def long_waits(action, demo, most: int = 5):
-    """Steps that only wait, after the first `most` of them. Nothing changes in the pictures any more, so a policy that
+def long_waits(action, demo, most: int = 5, belt=None):
+    """belt: with a running belt the pictures do change, so waiting for the next part is worth learning.
+
+    Steps that only wait, after the first `most` of them. Nothing changes in the pictures any more, so a policy that
     looks at one moment cannot learn from them when the waiting ends; it would wait for ever."""
     still = (np.abs(action[:, :6]) < 1e-6).all(1)
     same = np.r_[False, (action[1:, 6] == action[:-1, 6]) & (demo[1:] == demo[:-1]) & still[:-1]]
     start = np.flatnonzero(~(still & same))                         # every wait begins at one of these
     count = np.arange(len(still)) - start[np.searchsorted(start, np.arange(len(still)), side="right") - 1]
-    return still & (count >= most)
+    return still & (count >= most) & (True if belt is None else np.abs(belt).max(1) < 1e-4)
 
 
 def missing_turn(hand_rot, closes, demo):
@@ -162,6 +165,7 @@ class Demos(torch.utils.data.Dataset):
                 z = {k: z[k] for k in z.files}
             self.metas += json.loads(str(z.pop("metas")))
             z.setdefault("learn", np.ones(len(z["demo"]), bool))
+            z.setdefault("belt", np.zeros((len(z["demo"]), 3), np.float32))
             self.starts.append(z.pop("start")), z.pop("first")
             v = f / "videos.json"
             self.videos += [str(f / x) for x in json.loads(v.read_text())] if v.exists() else [None] * (len(self.metas) - demos)
@@ -175,8 +179,8 @@ class Demos(torch.utils.data.Dataset):
         self.path_first = np.searchsorted(self.z["demo"], np.arange(demos + 1))
         self.z["finished"] = finished(self.z["demo"], self.metas)
         self._find_objects(objects)
-        self.picture = np.flatnonzero(~long_waits(self.z["action"], self.z["demo"]))      # the steps that are used
-        for k in (*NUMBERS, "learn", "pushed", "demo", "finished"):
+        self.picture = np.flatnonzero(~long_waits(self.z["action"], self.z["demo"], belt=self.z["belt"]))      # the steps that are used
+        for k in (*NUMBERS, "belt", "learn", "pushed", "demo", "finished"):
             self.z[k] = self.z[k][self.picture]
         self.z["first"] = np.searchsorted(self.z["demo"], np.arange(demos + 1))
         val = np.array([m["seed"] % 50 == 0 for m in self.metas])
@@ -186,6 +190,8 @@ class Demos(torch.utils.data.Dataset):
             chosen = chosen & ~np.array([tuple(m["words"]) in set(without) for m in self.metas])
         self.demos, self.fixed, self.sentences = np.flatnonzero(chosen), part != "train", {}
         for d in self.demos if self.table else ():
+            if self.metas[d].get("case"):                                      # they only make sense in their own scene
+                continue
             self.sentences.setdefault(tuple(self.metas[d]["words"]), set()).add(self.metas[d]["command"])
         self.steps = np.flatnonzero(chosen[self.z["demo"]] & self.z["learn"])
         self.z["turn"] = missing_turn(self.z["hand_rot"], self.z["action"][:, 6] > 0, self.z["demo"])
@@ -221,6 +227,9 @@ class Demos(torch.utils.data.Dataset):
                 rows.setdefault(r["seed"], []).append(r)
         for d, m in enumerate(self.metas):
             t, r = self.z["target_pos"][self.path_first[d]], None
+            if m.get("case"):                                                  # many of the same kind: nobody could say which one is meant
+                self.table.append(None)
+                continue
             if "objects" in m:                                                 # saved with the demo
                 r = dict(words=m["objects"], at=[t] * len(m["objects"]), pixels=m["pixels"])
             for x in rows.get(m["seed"], ()):                                  # the same seed can be in two folders
@@ -277,7 +286,7 @@ class Demos(torch.utils.data.Dataset):
             more, finished=np.float32(z["finished"][t]),
             scene=self._picture(self.picture[t], 0, d), wrist=self._picture(self.picture[t], 1, d), command=self.metas[d]["command"],
             look=np.array(self.metas[d].get("look", (48, 80))),
-            past=look_back(self.path, self.picture[t], self.path_first[d]),
+            belt=z["belt"][t], past=look_back(self.path, self.picture[t], self.path_first[d]),
             hand_pos=z["hand_pos"][t], hand_rot=z["hand_rot"][t], grip=np.float32(z["grip"][t]),
             scene_K=z["scene_cam_K"][d], scene_pos=z["scene_cam_pos"][d], scene_rot=z["scene_cam_rot"][d],
             wrist_K=z["wrist_cam_K"][d], wrist_pos=z["wrist_cam_pos"][t], wrist_rot=z["wrist_cam_rot"][t],

@@ -34,6 +34,7 @@ class ArmKind:
     shrink: float = 1.0                            # size of all objects: a small hand gets small ones
     stiff: tuple = ()                              # motor gains, where the model has very soft ones
     on_table: float = 0.0                          # > 0: it stands on the table, this high above it, not beside it
+    foot: float = 0.0                              # the model's own base starts this high above its origin, so the pillar must be higher
     one_jaw: bool = False                          # only one finger moves, so the other one must start close to the object
     look: tuple = (48, 80)                         # first row and column of the 120 x 160 pixels of the hand camera around the finger tips
 
@@ -49,7 +50,7 @@ ARMS = {
     "iiwa": ArmKind("KUKA LBR iiwa 14", "industry and medical", "arms/kuka_iiwa_14/iiwa14.xml", tuple(f"joint{i}" for i in range(1, 8)),
                     (0, 0.3, 0, -1.9, 0, 0.95, 0), turn=np.pi, near=0.44),
     "xarm7": ArmKind("UFACTORY xArm7", "research and service", "arms/ufactory_xarm7/xarm7_nohand.xml", tuple(f"joint{i}" for i in range(1, 8)),
-                     (0, -0.25, 0, 0.91, 0, 1.16, 0)),
+                     (0, -0.25, 0, 0.91, 0, 1.16, 0), foot=0.12),
     "so101": ArmKind("SO-101", "education", "arms/robotstudio_so101/so101.xml",
                      ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"), (0, -0.6, 0.6, 1.4, 0), flange="",
                      near=0.17, far=0.30, start=(0.22, 0, 0.05), start_turn=np.pi / 2,

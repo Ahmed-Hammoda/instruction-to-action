@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ita_sim.assets import KINDS, NEW_CLASH, NEW_KINDS, TOO_THIN
+from ita_sim.assets import HIDDEN, KINDS, LIB_KINDS, NEW_CLASH, NEW_KINDS, TOO_THIN, WORK_KINDS, alike
 from ita_sim.scene import Placed, Scene
 
 PICK = ["pick up the {a}", "lift the {a}", "grab the {a}", "take the {a}"]
@@ -12,9 +12,16 @@ PLACE = {
     "in": ["put the {a} in the {b}", "place the {a} in the {b}", "pick up the {a} and put it in the {b}"],
     "next to": ["put the {a} next to the {b}", "place the {a} beside the {b}", "move the {a} next to the {b}"],
 }
+# More ways to say it (scenes with EnvConfig.many). The first ones are the same as above.
+PICK_MANY = PICK + ["pick the {a} up", "get the {a}", "grasp the {a}", "pick up the {a} please", "raise the {a}", "please take the {a}"]
+PLACE_MANY = {
+    "on": PLACE["on"] + ["set the {a} on the {b}", "take the {a} and put it on the {b}", "lay the {a} on the {b}", "move the {a} onto the {b}", "please put the {a} on the {b}"],
+    "in": PLACE["in"] + ["drop the {a} in the {b}", "take the {a} and put it in the {b}", "put the {a} into the {b}", "move the {a} into the {b}", "please put the {a} in the {b}"],
+    "next to": PLACE["next to"] + ["put the {a} beside the {b}", "place the {a} next to the {b}", "take the {a} and put it next to the {b}", "set the {a} beside the {b}", "please move the {a} next to the {b}"],
+}
 LIFT = 0.08                    # metres
 NEXT_TO = 0.10                 # largest gap that still counts as "next to"
-ROUND = {"apple", "egg", "potato", "tomato", "ball"}   # may roll a little: for them "fallen over" means nothing
+ROUND = {"apple", "egg", "potato", "tomato", "ball", "avocado", "baseball", "tennis ball", "golf ball", "christmas ornament", "lemon", "walnut", "onion", "garlic", "stone", "dice", "mushroom", "bell pepper"}   # may roll a little: for them "fallen over" means nothing
 LEAN = 0.04                    # heights come from a box around the object; when it leans, the box reaches lower than the object
 
 
@@ -91,6 +98,28 @@ def new_words(rng, available: set[str]) -> tuple[str, str | None, str]:
     return a, str(rng.choice([b for b in sorted(available) if b not in clash and relation in ("next to", KINDS[b].holds)])), relation
 
 
-def command(rng, skill, a, b, relation) -> str:
-    texts = PICK if skill == "pick" else PLACE[relation]
+SHELF = dict(library=0.62, work=0.18, new=0.12, old=0.08)       # from where the wanted object of many_words comes
+
+
+def many_words(rng, left_out=()) -> tuple[str, str | None, str]:
+    """A task with any of all the objects (EnvConfig.many). left_out: tasks that are kept for tests."""
+    shelves = dict(library=LIB_KINDS, work=WORK_KINDS, new=NEW_KINDS, old=KINDS)
+    while True:
+        relation = str(rng.choice(["", "on", "in", "next to"], p=[0.31, 0.21, 0.17, 0.31]))
+        shelf = shelves[str(rng.choice(list(SHELF), p=list(SHELF.values())))]
+        fits = [w for w, k in shelf.items() if k.grasp != "none" and w not in TOO_THIN and w not in HIDDEN and (relation != "in" or k.small) and (relation != "on" or w != "bowl")]
+        if not fits:
+            continue
+        a = str(rng.choice(fits))
+        if not relation:
+            return a, None, ""
+        goals = [w for w, k in {**KINDS, **WORK_KINDS}.items() if k.holds == relation] if relation != "next to" else \
+            [w for w in {**KINDS, **WORK_KINDS} if rng.random() < 0.3] + [w for w in {**NEW_KINDS, **LIB_KINDS} if rng.random() < 0.15]
+        goals = [w for w in goals if w != a and w not in alike(a) and w not in HIDDEN and (a, w, relation) not in left_out]
+        if goals:
+            return a, str(rng.choice(goals)), relation
+
+
+def command(rng, skill, a, b, relation, many: bool = False) -> str:
+    texts = (PICK_MANY if many else PICK) if skill == "pick" else (PLACE_MANY if many else PLACE)[relation]
     return str(rng.choice(texts)).format(a=a, b=b)

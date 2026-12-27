@@ -84,7 +84,7 @@ def main():
     p.add_argument("--check-data", default=[], nargs="*", help="packed demos of rooms and objects that are never trained; decides which version is best")
     p.add_argument("--size", default="20m", choices=SIZES)
     p.add_argument("--vision", default="dinov2", help="dinov2, dinov3, siglip2, or two: dinov2,siglip2")
-    p.add_argument("--head", default="regression", help="regression, flow or mixture, with +memory, +close, +turn, +finish and +apart; several with a comma are trained side by side")
+    p.add_argument("--head", default="regression", help="regression, flow or mixture, with +memory, +close, +turn, +finish, +belt and +apart; several with a comma are trained side by side")
     p.add_argument("--steps", type=int, default=60_000)
     p.add_argument("--batch", type=int, default=256)
     p.add_argument("--lr", type=float, default=3e-4)
@@ -127,7 +127,7 @@ def main():
         h, *more = name.split("+")
         begin = a.begin if "new" not in more else ""                           # +new: do not use --begin
         more = [m for m in more if m != "new"]
-        assert set(more) <= {"memory", "close", "turn", "finish", "apart"}, name
+        assert set(more) <= {"memory", "close", "turn", "finish", "apart", "belt"}, name
         c = PolicyConfig(**SIZES[a.size], vision=tuple(a.vision.split(",")), head=h, dropout=a.dropout, **{m: True for m in more})
         learners.append(Learner(c, out / name.replace("+", "_") if len(heads) > 1 else out, scale, a, dev, begin))
         learners[-1].name = name

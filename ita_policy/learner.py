@@ -31,7 +31,7 @@ class Learner:
             if begin:
                 old = torch.load(begin, map_location="cpu", weights_only=True)["policy"]
                 left = self.net.load_state_dict(old["weights"], strict=False)
-                assert not left.unexpected_keys and {k.split(".")[0] for k in left.missing_keys} <= {"turner", "angle", "ender", "over", "roles"}, left
+                assert not left.unexpected_keys and {k.split(".")[0] for k in left.missing_keys} <= {"turner", "angle", "ender", "over", "roles", "runs"}, left
             self.net.to(device).train()
             self.ema = Policy(config).to(device).requires_grad_(False).eval()
         self.ema.load_state_dict(self.net.state_dict())

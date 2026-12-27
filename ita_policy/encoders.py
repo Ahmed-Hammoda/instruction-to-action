@@ -51,15 +51,23 @@ class Eyes(nn.Module):
         return torch.cat(out, -1)
 
 
-TASK = re.compile(r"(?:pick up|lift|grab|take|put|place|move) the (.+?)(?: (?:and put it )?(on|in|next to|beside) the (.+))?")
+TASK = re.compile(r"(?:pick up|pick|lift|grab|get|grasp|raise|take|put|place|move|set|lay|drop) the (.+?)(?: up)?(?: (?:and put it )?(on|onto|in|into|next to|beside) the (.+))?")
+
+
+# Everything else, like "take the gears off the line and put them in the box": the first and the last thing that is named.
+THING = re.compile(r"(?:the|one|all|some|a|an) ((?:(?! (?:in|on|off|out|into|onto|from|with|by|and|next|beside|at|of|to|up)\b)[^,])+)")
+MORE = re.compile(r" (?:and|off|out|from|all|them)\b|^one |,")
 
 
 def take_apart(command: str):
-    """A sentence of ita_sim/tasks.py -> wanted object, what to do, place ("" when there is none)."""
-    m = TASK.fullmatch(command.lower().strip())
-    if m is None:
-        raise ValueError(f"cannot take apart: {command}")
-    return m[1], {None: "pick up", "beside": "next to"}.get(m[2], m[2]), m[3] or ""
+    """A sentence -> wanted object, what to do, place ("" when there is none). When it asks for more than to pick or to
+    put, "what to do" is the whole sentence."""
+    text = re.sub(r"^please | please$", "", command.lower().strip())
+    m = TASK.fullmatch(text)
+    if m and not MORE.search(m[1]) and not MORE.search(m[3] or ""):
+        return m[1], {None: "pick up", "beside": "next to", "onto": "on", "into": "in"}.get(m[2], m[2]), m[3] or ""
+    things = THING.findall(text) or [text]
+    return things[0], text, things[-1] if len(things) > 1 else ""
 
 
 class Reader:

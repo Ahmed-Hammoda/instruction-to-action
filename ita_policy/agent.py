@@ -64,6 +64,7 @@ class Agent:
             b["ask_for"] = (*self.reader(b["ask"], self.policy.c.apart), b["ask_points"])
         o = dict(zip(cams, seen), words=words, keep=keep, past=b["past"],
                  state=hand_state(b["hand_pos"], b["hand_rot"], b["grip"]))
+        o["belt"] = b["belt"] if "belt" in b else torch.zeros_like(b["hand_pos"])
         for c in cams:
             size = CLOSE if c == "close" else b[c].shape[-2:]
             o[c + "_ray"] = point_rays(b[c + "_K"], b[c + "_pos"], b[c + "_rot"], size)
@@ -76,6 +77,7 @@ class Agent:
         b = {c: torch.from_numpy(np.stack([o[c] for o in observations])).permute(0, 3, 1, 2) for c in ("scene", "wrist")}
         b.update({k: torch.tensor(np.stack([o[k] for o in observations]), dtype=torch.float32)
                   for k in ("hand_pos", "hand_rot", "grip")})
+        b["belt"] = torch.tensor(np.stack([o.get("belt", np.zeros(3)) for o in observations]), dtype=torch.float32)
         b["past"] = torch.tensor(np.stack([look_back(o["path"], len(o["path"]) - 1) for o in observations]), dtype=torch.float32)
         for c in ("scene", "wrist"):
             for k in ("K", "pos", "rot"):

@@ -54,6 +54,7 @@ class PolicyConfig:
     finish: bool = False                 # say when the task is done
     finish_weight: float = 0.1
     ask_weight: float = 1.0              # like find_weight, for the other objects in the picture
+    belt: bool = False                   # it is told how fast a belt runs, as a real line does
     apart: bool = False                  # wanted object, task and place come as separate, marked words: see encoders.Reader
 
 
@@ -118,13 +119,16 @@ class Policy(nn.Module):
             self.turner, self.angle = nn.Parameter(torch.randn(1, D) * 0.02), nn.Linear(D, 2)
         if c.finish:
             self.ender, self.over = nn.Parameter(torch.randn(1, D) * 0.02), nn.Linear(D, 1)
+        if c.belt:
+            self.runs = mlp(3, D)
         if c.apart:
             self.roles = nn.Parameter(torch.randn(3, D) * 0.02)               # wanted object, what to do, place
         self.register_buffer("a_mean", torch.zeros(c.actions))
         self.register_buffer("a_std", torch.ones(c.actions))
 
     def encode(self, o):
-        """o: scene, wrist (B, 80, F); scene_ray, wrist_ray (B, 80, 6); words (B, L, 768); keep (B, L); state (B, 10)
+        """with belt: belt (B, 3).
+        o: scene, wrist (B, 80, F); scene_ray, wrist_ray (B, 80, 6); words (B, L, 768); keep (B, L); state (B, 10)
         with memory: past (B, 6, 4), hand position and fingers at BACK; with close: close, close_ray like wrist
         -> memory, keep, the two points found, with turn the missing angle as in `angle_numbers`, with finish how sure it is
         that the task is done (before the sigmoid)"""
@@ -138,7 +142,10 @@ class Policy(nn.Module):
             way = o["past"][..., :3] - s[:, None, :3]                         # seen from where the hand is now
             hide = len(parts) * len(self.place)                               # where these tokens begin
             parts.append(self.past(torch.cat([way, o["past"][..., 3:], waves(way, 6)[..., 3:]], -1)) + self.when)
-        parts += [(self.state(torch.cat([s, waves(s[:, :3], 6)[:, 3:]], -1)) + self.kind[3])[:, None],
+        now = self.state(torch.cat([s, waves(s[:, :3], 6)[:, 3:]], -1)) + self.kind[3]
+        if self.c.belt:
+            now = now + self.runs(10 * o["belt"])                             # metres per second in the robot's frame, about 0.1
+        parts += [now[:, None],
                   self.finders.expand(B, -1, -1)]
         n = at = sum(p.shape[1] for p in parts)
         if self.c.turn:

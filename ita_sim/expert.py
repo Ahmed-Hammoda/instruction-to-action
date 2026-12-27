@@ -2,11 +2,13 @@
 import numpy as np
 
 from ita_sim.arms import JAW
+from ita_sim.assets import FLAT
 from ita_sim.env import HouseEnv
 from ita_sim.robot import MAX_MOVE, MAX_TURN, rotvec
 from ita_sim.tasks import LIFT, ROUND
 
 UP = np.array([0, 0, 1.0])
+SQUARE = {"cardboard box", "metal block", "medicine box"}
 HELD = (0.05, 0.9)                    # finger positions (0 open, 1 closed) with something between the fingers
 
 
@@ -20,7 +22,7 @@ class Expert:
     above: turn the hand only above the object and not on the way to it, see _turn_above.
     """
 
-    def __init__(self, env: HouseEnv, speed: float = 1.0, miss: float = 0.0, rng=None, late: float = 0.0, above: bool = False):
+    def __init__(self, env: HouseEnv, speed: float = 1.0, miss: float = 0.0, rng=None, late: float = 0.0, above: bool = False, way: int = 0):
         self.env, self.speed, self.above = env, speed, above
         self.rng = rng if rng is not None else np.random.default_rng()
         self.miss = bool(self.rng.random() < miss)
@@ -29,6 +31,14 @@ class Expert:
         self.best, self.long, self.off = ((kind.near + kind.far) / 2, kind.far - 0.05, 0.07) if kind.on_table else (0.5, 0.6, 0.12)
         self.free = False             # True while the hand moves with nothing close to it
         self.learn = True             # False while it does something wrong on purpose
+        self.way = way                # another number: other choices where there is more than one, for a new try with the same scene
+        self.wrong = []               # (first, last) steps that turned out to be wrong; not meant to be learned
+
+    stuck = Stuck
+
+    def forget(self, begin: int):
+        """What was done since step `begin` was a mistake."""
+        self.wrong.append((begin, self.env.steps))
 
     # ---- small moves
     def _go(self, pos, rot, grip, speed=1.0, limit=90):
@@ -69,6 +79,10 @@ class Expert:
 
     def _grasp(self, p):
         """Hand position (world) and finger direction (angle in the base frame)."""
+        return self._options(p)[0]
+
+    def _options(self, p, more: bool = False) -> list:
+        """All ways to hold it, the best first. more: also with the hand turned far."""
         s, kin = self.env.scene, self.env.kin
         centre, (low, high) = s.centre(p), s.z_range(p)
         R = s.R_base.T @ s.rotation(p)
@@ -82,10 +96,24 @@ class Expert:
         elif max(sx, sy) > 1.15 * min(sx, sy):                       # fingers across the narrow side
             first = turn + (0 if sx < sy else np.pi / 2)
             yaws = [y for y in (first + k * np.pi for k in range(-3, 4)) if abs(y - now) <= np.pi * 0.75]
+        elif p.word in SQUARE:                                       # along its sides, not over the corners
+            yaws = [y for y in (turn + k * np.pi / 2 for k in range(-6, 7)) if abs(y - now) <= np.pi * 0.75]
         else:
-            yaws = [now + a for a in np.radians([0, 25, -25, 50, -50])]
+            yaws = [now + a for a in np.radians([0, 25, -25, 50, -50] + [75, -75, 105, -105, 140, -140] * more)]
         others = [s.centre(o)[:2] for o in s.placed if o is not p]
-        best = None
+        found = []
+        if p.item.hold and s.tilt(p) < 15:                          # the library knows where two fingers fit
+            k, rank = p.item.scale * p.stretch, 0
+            for x, y, z, a, _, w in p.item.hold:
+                at = s.d.xpos[p.body] + s.rotation(p) @ (np.array([x, y, z]) * k)
+                at[2] = max(at[2] - (0.01 if self.env.kind.one_jaw else 0), low + FLAT)
+                for b in (turn + a + j * np.pi for j in range(-3, 4)):
+                    if abs(b - now) <= np.pi * 0.75:
+                        d = s.R_base @ np.array([np.cos(b), np.sin(b), 0])
+                        shift = d * max(0.0, JAW / 2 - w * k / 2 - 0.01) if self.env.kind.one_jaw else 0
+                        found.append((0.4 * abs(b - now) + 0.2 * rank, at + shift, b))
+                rank += 1
+            return [f[1:] for f in sorted(found, key=lambda f: f[0])]
         for y in yaws:
             for side in ((1, -1) if p.kind.grasp == "rim" else (0,)):
                 d = s.R_base @ np.array([np.cos(y), np.sin(y), 0])
@@ -97,9 +125,8 @@ class Expert:
                 near = min([np.linalg.norm(o - at[:2]) for o in others], default=1.0)
                 reach = np.linalg.norm(s.to_base(at)[:2])
                 score = 0.4 * abs(y - now) + 3 * max(0, 0.15 - near) + 2 * max(0, reach - self.long)
-                if best is None or score < best[0]:
-                    best = (score, np.array([at[0], at[1], z]), y)
-        return best[1], best[2]
+                found.append((score, np.array([at[0], at[1], z]), y))
+        return [f[1:] for f in sorted(found, key=lambda f: f[0])]
 
     def _drop_point(self):
         """Middle of the place where the object should end up, and the height of its bottom."""

@@ -246,8 +246,8 @@ def test_object_and_place_are_read_apart(tmp_path):
     assert take_apart("place the egg beside the apple") == ("egg", "next to", "apple")
     assert take_apart("pick up the cup and put it on the plate") == ("cup", "on", "plate")
     assert take_apart("pick up the soap bottle") == ("soap bottle", "pick up", "") and take_apart("take the egg")[0] == "egg"
-    with pytest.raises(ValueError):
-        take_apart("what is this")
+    text = "take the rusty gear off the line and put it in the red box"                         # more than one step: the whole sentence
+    assert take_apart(text) == ("rusty gear", text, "red box") and take_apart("replace the battery") == ("battery", "replace the battery", "")
     if importlib.util.find_spec("mujoco"):
         from ita_policy.understand import all_instructions
         for r in all_instructions():
@@ -350,6 +350,18 @@ def test_only_the_end_of_a_long_wait_is_left_out():
     assert np.flatnonzero(long_waits(a, np.zeros(20, int))).tolist() == [9, 10, 11, 12]
     two = np.repeat([0, 1], 10)                                    # a new demo starts a new wait
     assert np.flatnonzero(long_waits(a, two)).tolist() == [9]
+    belt = np.zeros((20, 3))
+    belt[:11, 1] = 0.08                                            # while a belt runs, the pictures change
+    assert np.flatnonzero(long_waits(a, np.zeros(20, int), belt=belt)).tolist() == [11, 12]
+
+
+def test_the_speed_of_the_belt_is_used():
+    o = dict(fake()[0], belt=torch.zeros(4, 3))
+    net = Policy(PolicyConfig(**SMALL, belt=True)).eval()
+    fast = dict(o, belt=torch.full((4, 3), 0.1))
+    assert not torch.allclose(net.act(o)[0], net.act(fast)[0])
+    plain = Policy(PolicyConfig(**SMALL)).eval()
+    assert torch.equal(plain.act(o)[0], plain.act(fast)[0])        # older models do not know about it
 
 
 def test_rays_point_at_what_the_camera_sees():
