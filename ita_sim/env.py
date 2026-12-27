@@ -5,7 +5,8 @@ import mujoco
 import numpy as np
 
 from ita_sim import assets, tasks
-from ita_sim.robot import CONTROL_DT, HOME, HandController, Kinematics, SimFranka
+from ita_sim.arms import ARMS
+from ita_sim.robot import CONTROL_DT, HandController, Kinematics, SimArm, rotmat
 from ita_sim.rooms import RoomMap
 from ita_sim.scene import SCENE_CAM, WRIST_CAM, Placed, Scene
 from ita_sim.vary import place_camera, vary_look
@@ -24,12 +25,14 @@ class EnvConfig:
     object_split: str | None = None      # objects: train / test, default follows split
     rooms: tuple = ()                    # use only these rooms
     skills: tuple = ("pick", "place")
+    arm: str = "franka"                  # one of arms.ARMS
     max_extra: int = 3                   # extra objects on the surface, only there to confuse
     look: float = 1.0                    # strength of light and colour changes
     image_size: tuple = (240, 320)       # height, width
     images: bool = True                  # False: no camera images in the observation (faster)
     max_steps: int = 300                 # 20 seconds
     hold_steps: int = 5                  # the goal must stay true this long
+    wide: bool = False                   # more different places of the camera, the stand and the hand at the start (version 3)
 
 
 class HouseEnv:
@@ -41,8 +44,14 @@ class HouseEnv:
         self.object_split = self.cfg.object_split or ("train" if self.cfg.split == "train" else "test")
         self.words = {i.word for i in assets.items(split=self.object_split)}
         self.can_pick = {i.word for i in assets.items(split=self.object_split) if i.graspable}
-        self.kin = Kinematics()
-        self._maps, self._renderers, self.scene, self.rejected = {}, {}, None, []
+        self._kins, self._maps, self._renderers, self.scene, self.rejected = {}, {}, {}, None, []
+        self.use(self.cfg.arm)
+
+    def use(self, arm: str):
+        """The next scenes have this arm."""
+        if arm not in self._kins:
+            self._kins[arm] = Kinematics(arm)
+        self.cfg.arm, self.kin, self.kind = arm, self._kins[arm], ARMS[arm]
 
     # ------------------------------------------------------------ building a scene
     def reset(self, seed: int, room: int | None = None, skill: str | None = None,
@@ -72,24 +81,31 @@ class HouseEnv:
         """Build one random scene. Returns None when it is good, else the reason it is not."""
         if room not in self._maps:
             self._maps[room] = RoomMap(room)
-        spot = self._maps[room].sample_spot(rng)
+        spot = self._maps[room].sample_spot(rng, near_far=(self.kind.near, self.kind.far), on_table=self.kind.on_table, space=self.kind.space, wide=self.cfg.wide)
         if spot is None:
             return f"room {room}: no free surface"
         words = [a] + ([b] if b else []) + list(extra)
         needed = len(words)
         gone = {assets.SAME_LOOK[w] for w in words if clear and w in assets.SAME_LOOK}
+        gone |= {x for w in words for x in assets.NEW_CLASH.get(w, ())} - set(words)
         rest = [w for w in sorted(self.words) if w not in words and w not in gone]
         fewest, most = fill or (0, self.cfg.max_extra)
         n = min(int(rng.integers(fewest, most + 1)), len(rest))
-        words += [str(w) for w in rng.choice(rest, n, replace=False)]
+        others = [str(w) for w in rng.choice(rest, n, replace=False)]
+        if self.cfg.wide:                                     # about half of the others are of the new kinds
+            new = [w for w in sorted(assets.NEW_KINDS) if w not in words
+                   and not any(w in assets.NEW_CLASH.get(x, ()) or x in assets.NEW_CLASH.get(w, ()) for x in words)]
+            swap = [str(w) for w in rng.choice(new, len(others), replace=False)]
+            others = [x if rng.random() < 0.5 else w for w, x in zip(others, swap)]
+        words += others
         placed = self._lay_out(rng, spot, words, needed, relation, {a, *lift}, lying)
         if placed is None or (fill and len(placed) < needed + 3):
             return "objects do not fit"
 
         self._close_renderers()
-        self.scene = s = Scene(self._maps[room], spot, placed, self.cfg.image_size, gone)
-        self.arm = SimFranka(s.m, s.d, self.kin)
-        q = HOME + rng.normal(0, 0.03, 7)
+        self.scene = s = Scene(self._maps[room], spot, placed, self.cfg.image_size, gone, self.cfg.arm)
+        self.arm = SimArm(s.m, s.d, self.kin)
+        q = self._start(rng)
         s.d.qpos[self.arm.jq] = q
         self.arm.command(q, 0.0)
         mujoco.mj_forward(s.m, s.d)
@@ -102,7 +118,7 @@ class HouseEnv:
             if not (70 < s.tilt(p) < 110 if p.lying else s.tilt(p) <= 12) or np.linalg.norm(s.centre(p)[:2] - p.xy) > 0.03:
                 return f"{p.word} fell or rolled"
         vary_look(s, rng, self.cfg.look)
-        if not place_camera(s, rng, placed[:needed], self._count_pixels):
+        if not place_camera(s, rng, placed[:needed], self._count_pixels, wide=self.cfg.wide, size=self.kind.shrink):
             return "no clear camera view"
         self.ctrl = HandController(self.arm, self.kin)
         self.task = tasks.Task(skill, placed[0], placed[1] if b else None, relation,
@@ -115,9 +131,14 @@ class HouseEnv:
         lift: objects that will be picked up."""
         placed = []
         for k, w in enumerate(words):
-            pool = [i for i in assets.items(w, self.object_split) if w not in lift or i.graspable]
+            pool = assets.new_items(w, self.object_split if self.cfg.wide else None) if w in assets.NEW_KINDS else assets.items(w, self.object_split)
+            pool = [i for i in pool if (w not in lift or i.graspable) and i.size[2] * self.kind.shrink <= self.kind.tall]
+            if not pool:
+                if k < needed:
+                    return None                                       # every model of it is too tall for this arm
+                continue
             p = Placed(pool[rng.integers(len(pool))], np.zeros(2), float(rng.uniform(-np.pi, np.pi)),
-                       float(rng.uniform(0.92, 1.0)), w in lying)
+                       float(rng.uniform(0.92, 1.0)) * self.kind.shrink, w in lying)
             ok = spot.margin > p.radius + (0.025 if w in lift else 0.0)   # room for the fingers
             for i, o in enumerate(placed):
                 gap = 0.05
@@ -145,6 +166,18 @@ class HouseEnv:
             ok &= np.linalg.norm(spot.cells - o.xy, axis=1) > a.radius + o.radius + 0.03
         return spot.cells[ok]
 
+    def _start(self, rng):
+        """Joint angles at the start. wide: the hand begins up to 8 cm to the side or up and down and turned by up to 40
+        degrees, so that the policy cannot learn the way by heart from where the hand is."""
+        q = self.kin.home + rng.normal(0, 0.03, len(self.kin.home))
+        if self.cfg.wide:
+            far = 0.03 if self.kind.on_table else 0.08
+            pos, rot = self.kin.fk(self.kin.home)
+            pos, rot = pos + rng.uniform(-far, far, 3), rotmat([0, 0, rng.uniform(-0.7, 0.7)]) @ rot
+            for _ in range(40):
+                q = self.kin.ik(q, pos, rot, 1)
+        return q
+
     def _blocked(self):
         """Is there a wall or window between the robot and the objects?"""
         s, gid, z = self.scene, np.zeros(1, np.int32), self.scene.spot.height + 0.35
@@ -158,7 +191,7 @@ class HouseEnv:
     # ------------------------------------------------------------ one more task on the same table
     def go_home(self, rng):
         """The arm is back at its start, with open fingers; the table stays as it is."""
-        s, q = self.scene, HOME + rng.normal(0, 0.03, 7)
+        s, q = self.scene, self._start(rng)
         s.d.qpos[self.arm.jq] = q
         s.d.qvel[:] = 0
         self.arm.command(q, 0.0)
@@ -192,7 +225,7 @@ class HouseEnv:
         mujoco.mj_step(s.m, s.d, round(CONTROL_DT / s.m.opt.timestep))
         self.steps += 1
         allowed = {self.task.target.body} | ({self.task.dest.body} if self.task.dest else set())
-        hit = s.robot_hit(allowed)
+        hit = s.robot_hit(allowed, table=60.0 if self.kind.one_jaw or self.task.target.kind.floor == assets.FLAT else 0.0)
         if hit:
             self.hits.append(hit)
         self.held = self.held + 1 if self.task.done(s) else 0
@@ -240,7 +273,8 @@ class HouseEnv:
         i = m.camera(camera).id
         h, w = self.cfg.image_size
         f = h / 2 / np.tan(np.radians(m.cam_fovy[i]) / 2)
-        return dict(K=np.array([[f, 0, w / 2], [0, f, h / 2], [0, 0, 1]]), pos=self.scene.to_base(d.cam_xpos[i]),
+        more = dict(look=self.kind.look) if camera == WRIST_CAM else {}
+        return dict(more, K=np.array([[f, 0, w / 2], [0, f, h / 2], [0, 0, 1]]), pos=self.scene.to_base(d.cam_xpos[i]),
                     rot=self.scene.R_base.T @ d.cam_xmat[i].reshape(3, 3))
 
     def _count_pixels(self, objects):

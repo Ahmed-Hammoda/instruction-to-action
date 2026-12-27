@@ -2503,3 +2503,117 @@ The same 3,228 tasks by task, object and room (the known rooms hold more of the 
 A solved task takes 4.2 seconds of robot time (median). In 247 of the 3,025 solved tasks the arm touched something on the way.
 
 This model is release 2.0.0.
+
+
+## 24. Version 3, step 1: how does version 2 do with objects it has never seen? (26 Dec 2026)
+
+No training. The release model (`outputs/v2_full2/best.pt`) gets objects of kinds that were never in its demos or in any test.
+
+**Objects.** 28 kinds of the same library are added as a separate list (`NEW_KINDS` in `ita_sim/assets.py`), so all scenes of the 12 known kinds stay the same. Big things are scaled down until the narrow side fits between the fingers
+(book, bread, lettuce, statue, teddy bear, ball ...), so they look like the travel or toy size. Left out: knives, credit cards and CDs (1 mm thick), and everything that does not make sense at that size.
+
+**Can the scripted teacher lift them?** Without that the test would not be fair. 4 tries each in 10 training rooms: 23 of the 28 kinds work after two repairs. The repairs: the spray bottle must be held near its top, and the alarm clocks are fixed to the world in the library.
+After that 77 of 82 tries with the 23 kinds that stay succeed (the few failures are spread over book, keys, bar of soap, ball and ladle). Pen, pencil, fork, spoon and spatula (about 1 cm thick) cannot be lifted yet, at any finger height tried (+7 to -4 mm); no task asks for them (`TOO_THIN`).
+
+**Test** (`scripts/v2_eval.py --new-objects`): new rooms (21 to 25 of each kind), the four kinds of task equally often, the wanted object is new, the place is a known one, up to 3 known objects beside it. A thing that the same words would also fit is taken away.
+
+**Stopped early (26 December).** The plan changed to one model for many arms, which will learn these objects anyway. Until then 17 of 47 tasks were solved (36 %; 95 % range about 24 to 50 %), in new rooms, one try each. The causes were not
+sorted, and the 40 control tasks with known objects were not run, so this is only a rough starting value.
+
+## 25. Version 3: six arms in one simulation (26 December 2026)
+
+Goal: one model that drives different arms. The policy never saw joint angles, only the pose of the hand and the fingers, and it answers with movements of the hand. So its design does not have to change; every arm turns the hand
+movement into its own joints (`ita_sim/arms.py`, `EnvConfig(arm=...)`).
+
+| Arm | Field | Joints | Hand |
+|---|---|---|---|
+| Franka FR3 | research | 7 | Robotiq 2F-85 |
+| Universal Robots UR5e | industry | 6 | the same |
+| FANUC CRX-5iA | industry | 6 | the same |
+| KUKA LBR iiwa 14 | industry, medical | 7 | the same |
+| UFACTORY xArm7 | research, service | 7 | the same |
+| SO-101 | education | 5 | its own, only one finger moves |
+
+Models: MuJoCo Menagerie, commit 0b8773a, 71 MB, licences BSD-3 or Apache 2.0 (in each folder). The five big arms start with the hand in exactly the same pose and have the same hand camera.
+
+**Teacher, 20 normal tasks (pick, in, on, next to) with the same seeds in 10 training rooms:**
+
+| Arm | First try | After repairs |
+|---|---|---|
+| Franka | 20/20 | - |
+| UR5e | 20/20 | - |
+| xArm7 | 10/11 | - |
+| FANUC | 16/20 | 16/17 |
+| KUKA | 5/17 | 16/17 |
+| SO-101 | 2/5 | 27/30 |
+
+Tasks without a valid scene are not counted. What was wrong:
+
+- **KUKA dropped things while lifting.** Its model has no motor inertia (armature 0), so the joints shook (median joint acceleration 184 rad/s2, 27 with armature 0.1). Now all added arms have at least 0.1.
+- **FANUC** hit the wall behind it with its elbow (now 30 cm of free floor around it instead of 17) and stopped 2 cm too early, because the motors of the model are very soft (gain 400, now 2000; the force limits are unchanged).
+- **The last joint of KUKA, FANUC and UR5e** started close to its limit: the hand is mounted turned by 180 or 90 degrees. KUKA cannot reach down closer than 44 cm, so its table starts there.
+- **SO-101**: stands on a 16 cm block on the table, objects at 17 to 30 cm, all of them at 70 % of their size and at most 10 cm high; the hand goes around its own base, not across it; the finger that does not move stands 1 cm beside
+  the object; the hand goes 1 cm lower. Before that, normal apples and bottles got stuck between its fingers.
+
+**The old scenes are unchanged:** with the Franka the same seeds give exactly the same movement as before; the pictures differ by as much as two runs of the old code (at most 14 of 255 in a few pixels).
+
+**More variety for the new demos** (`EnvConfig(wide=True)`): scene camera from 0 to 160 degrees around the table, 15 to 70 degrees high and 0.5 to 1.8 m away (before 30 to 150, 22 to 55, 0.75 to 1.25); the stand up to 20 cm below the table
+or 5 cm above it; the hand starts up to 8 cm away from its usual place in every direction and turned by up to 40 degrees (SO-101 3 cm).
+
+**Teacher with this variety** (the same seeds for all arms; scenes that could not be built are not counted):
+
+| Arm | Solved | Solved and touched nothing |
+|---|---|---|
+| Franka | 24/25 | 24 |
+| UR5e | 24/25 | 24 |
+| FANUC | 20/22 | 20 |
+| KUKA | 13/14 | 13 |
+| xArm7 | 23/24 | 22 |
+| SO-101 | 16/21, after a repair 26/32 | 21 |
+
+KUKA has fewer tries because the time limit ended its test; xArm7 and SO-101 were tested afterwards. The repair for SO-101: "next to" was put down at the free place closest to 50 cm from the base (it reaches 30 cm), and the hand went up 12 cm
+after letting go (now 7 cm). 81 % is only just above the goal of 80 %, with few tries.
+
+**Demos for six arms** (`v2_generate.py --arms`). The arm goes round with the seeds. 38 % normal tasks, 25 % with a new object, 25 % lessons, 12 % the lesson "turn"; in half of the normal and new ones the hand also turns only above the object.
+Combinations kept for tests are never made, and every fourth model of a new kind is kept for tests too. About half of the other things on the table are of the new kinds.
+
+**Training from the videos** (`v2_pack.py --videos`). Before, all pictures were unpacked first (about 2.2 MB per demo, 264 GB for 120,000 demos). Now they are read out of the videos (47 GB in total). One picture read with `decord` is exactly
+the same as when the whole video is unpacked (12 of 12 pictures). It takes about 15 ms with the laptop busy, against 0.8 ms for a JPEG; OpenCV needs 37 ms. 100M training needs about 610 pictures per second, so 6 to 9 processor cores.
+This is a calculation; the speed on the server is not measured yet.
+
+**The close look was wrong for SO-101.** The part of the hand camera that is shown twice as large was fixed for the Robotiq hand. SO-101 has its camera elsewhere and holds things close to the finger that does not move, so the object was cut off. Now
+every hand has its own window (`ArmKind.look`), checked with pictures, and it is saved with every demo.
+
+**Trial of the generator on the laptop** (combinations kept for tests are not counted):
+
+| | First trial | After the repair |
+|---|---|---|
+| Usable demos, all arms | 51/87 (59 %) | 47/66 (71 %) |
+| with a new object | 10/33 | 10/16 |
+| SO-101 | 7/15 | 5/12 |
+
+- **Repair:** 108 planned pick-ups of nine flat kinds with all arms (89 done): the arms lift them (79 of 89), but a demo was thrown away as soon as the fingers pressed on the table with more than 15 N. Measured: mostly 20 to 60 N. Holding them 4 or 8 mm
+  higher makes book and newspaper slip with the Franka. Now up to 60 N on the table surface is allowed for flat things and for SO-101; for everything else it stays at 15 N. Keys (7 mm high, 6 of 12) are no longer asked for.
+- SO-101 gets 1.7 times as many tries, so that all arms end with about the same number of good demos. New objects have 28 % of the tries.
+- All 98 saved demos are complete. 12 of them played again (all six arms, also twins, second, turn and lying): 12 successes, no difference in the hand position.
+
+**Practice run of the 100M training** (laptop, 46 demos, 60 steps of 8 examples): 104.2 M parameters, everything runs, all parts of the error are computed. This says nothing about how good it gets.
+Reading examples from the videos: 42 per second with one process, 123 with four, no growing memory. Training on the server needs about 305 per second, so 8 to 12 processes (to be measured there).
+
+**First 1,000 demos on the server** (26 December, 12 processes, 18 minutes, 3,308 per hour):
+
+| Arm | Usable |
+|---|---|
+| Franka | 151/203 |
+| UR5e | 137/204 |
+| FANUC | 150/233 |
+| KUKA | 171/237 |
+| xArm7 | 138/228 |
+| SO-101 | 253/417 |
+
+- 1,000 of 1,522 tries are usable (66 %; combinations kept for tests are not counted). The most common reasons for the others: a planned miss that held the object after all (184) and no valid scene (131). Both are thrown away.
+- All files are complete. 60 demos played again: 60 successes, no difference in the hand position. 341 MB in total, so 120,000 demos need about 41 GB.
+- **Repairs after looking at them:** SO-101 had too many demos (its extra tries go from 1.7 to 1.1 times), and its objects covered only half as many pixels as for the other arms (median 146 against 221 to 301). Its camera now stands at 0.35 to
+  1.26 m instead of 0.5 to 1.8 m. The first 1,000 demos stay in the data as they are.
+- **Reading from the videos on the server:** 472 examples per second with 16 processes when no file is in memory, 553 when all are. Needed: about 320.
+- **Speed of the 100M training there:** 1.25 steps per second with batches of 256 (240 steps, then thrown away). 100,000 steps take about 22 hours without the checks.

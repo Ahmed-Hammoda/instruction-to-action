@@ -1,5 +1,6 @@
 """Tests of the v2 policy. They need no downloads: the encoders are replaced by random vectors."""
 import importlib.util
+import json
 from contextlib import nullcontext
 
 import numpy as np
@@ -8,9 +9,9 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from ita_policy import SIZES, Policy, PolicyConfig  # noqa: E402
-from ita_policy.agent import part_to_do  # noqa: E402
-from ita_policy.change import shift_and_zoom  # noqa: E402
-from ita_policy.data import Demos, Order, long_waits, missing_turn, valid_steps  # noqa: E402
+from ita_policy.agent import CLOSE, LOOK, cut_out, part_to_do  # noqa: E402
+from ita_policy.change import loose_camera, shift_and_zoom  # noqa: E402
+from ita_policy.data import Demos, Order, long_waits, missing_turn, pack, valid_steps  # noqa: E402
 from ita_policy.encoders import TEXT_WIDTH, VISION_WIDTH  # noqa: E402
 from ita_policy.held_out import HELD_OUT, choose_words  # noqa: E402
 from ita_policy.heads import miss  # noqa: E402
@@ -28,6 +29,47 @@ def fake(n=4, vision=1):
              keep=keep, state=torch.randn(n, 10), past=torch.randn(n, len(BACK), 4), close=torch.randn(n, 80, VISION_WIDTH * vision),
              close_ray=torch.randn(n, 80, 6))
     return o, torch.rand(n, 16, 7) * 2 - 1, torch.ones(n, 16, dtype=torch.bool), torch.randn(n, 2, 3)
+
+
+def test_the_close_look_is_cut_out_where_the_hand_says():
+    x = torch.arange(3 * 3 * 240 * 320).reshape(3, 3, 240, 320)
+    y = cut_out(x, torch.tensor([LOOK, (88, 104), (120, 160)]))
+    assert y.shape == (3, 3, *CLOSE)
+    assert torch.equal(y[0], x[0, :, 48:168, 80:240]) and torch.equal(y[1], x[1, :, 88:208, 104:264]) and torch.equal(y[2], x[2, :, 120:, 160:])
+
+
+def test_the_loose_camera_moves_only_a_little():
+    rot = torch.linalg.qr(torch.randn(500, 3, 3))[0]
+    pos, new = loose_camera(torch.zeros(500, 3), rot, torch.Generator().manual_seed(0))
+    assert 0.004 < pos.std() < 0.006 and torch.allclose(new @ new.transpose(1, 2), torch.eye(3), atol=1e-5)
+    angle = torch.arccos((((new @ rot.transpose(1, 2)).diagonal(dim1=1, dim2=2).sum(-1) - 1) / 2).clamp(-1, 1))
+    assert 0.005 < angle.mean() < 0.025
+
+
+def test_training_from_videos_is_like_training_from_pictures(tmp_path):
+    pytest.importorskip("decord")
+    pytest.importorskip("mujoco")
+    from ita_sim.record import FORMAT, _write_video
+    rng, demos = np.random.default_rng(0), []
+    for d in range(2):
+        f, n = tmp_path / "demos" / str(d), 23 + d
+        f.mkdir(parents=True)
+        for cam in ("scene", "wrist"):
+            _write_video(f / f"{cam}.mp4", [np.full((240, 320, 3), 10 * t + 5 * d, np.uint8) for t in range(n)], 15)
+        rows = {k: rng.normal(size=(n, *s)).astype(np.float32) for k, s in dict(hand_pos=(3,), hand_rot=(3, 3), grip=(), action=(7,), target_pos=(3,),
+                dest_pos=(3,), wrist_cam_pos=(3,), wrist_cam_rot=(3, 3)).items()}
+        meta = dict(seed=101 + d, steps=n, words=("cup", None, ""), command="pick up the cup", format=FORMAT, above=False)
+        np.savez(f / "data.npz", **rows, executed=rows["action"], learn=np.ones(n), scene_cam_K=np.eye(3), scene_cam_pos=np.zeros(3),
+                 scene_cam_rot=np.eye(3), wrist_cam_K=np.eye(3), meta=json.dumps(meta))
+        demos.append(f)
+    pack(demos, tmp_path / "a", 1)
+    pack(demos, tmp_path / "b", 1, videos=True)
+    assert not (tmp_path / "b" / "pictures.bin").exists()
+    a, b = Demos([tmp_path / "a"] * 2, "all"), Demos([tmp_path / "a", tmp_path / "b"], "all")           # also both kinds together
+    assert len(a) == len(b) == 2 * 47
+    for i in (0, 22, 23, 46, 47, 60, 70, 93):
+        x, y = a[i], b[i]
+        assert np.array_equal(x["actions"], y["actions"]) and (x["scene"].int() - y["scene"].int()).abs().max() <= 2
 
 
 def test_sizes():

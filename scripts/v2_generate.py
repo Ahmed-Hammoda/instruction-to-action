@@ -18,21 +18,42 @@ from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ita_policy.held_out import HELD_OUT  # noqa: E402
 from ita_sim import EnvConfig, HouseEnv  # noqa: E402
+from ita_sim.arms import ARMS  # noqa: E402
 from ita_sim.record import check_demo, folder, make_demo, replay_demo  # noqa: E402
 
 _env = None
+# version 3: what a demo is about. In half of the normal and new ones the hand turns above the object, not on the way.
+MIX = dict(normal=0.36, new=0.28, lesson=0.25, turn=0.11)
+MORE = dict(so101=1.1)          # more tries than the other arms, because more of them fail; so all get about as many good demos
 
 
-def work(seed, root, push, miss, split, late, lessons=False):
+def recipe(seed, arms):
+    """Version 3: arm and kind of demo of this seed. Seeds 2n and 2n + 1 belong together (lessons.py), so both get the same."""
+    rng = np.random.default_rng([seed // 2, 9])
+    kind = str(rng.choice(list(MIX), p=list(MIX.values())))
+    about = dict(lesson={"lesson": True, "turn": "turn"}.get(kind, False), new=kind == "new",
+                 above=bool(rng.random() < 0.5))
+    share = np.array([MORE.get(a, 1.0) for a in arms])
+    return str(rng.choice(arms, p=share / share.sum())), about
+
+
+def work(seed, root, push, miss, split, late, lessons=False, arms=()):
     global _env
     if _env is None:
-        _env = HouseEnv(EnvConfig(split=split))
+        _env = HouseEnv(EnvConfig(split=split, wide=bool(arms)))
     t = time.time()
     try:
-        row = make_demo(_env, seed, root, push, miss, late, lessons, HELD_OUT if lessons else ())
+        if arms:
+            arm, about = recipe(seed, arms)
+            _env.use(arm)
+            row = make_demo(_env, seed, root, push, miss, late, without=HELD_OUT, **about)
+        else:
+            row = make_demo(_env, seed, root, push, miss, late, lessons, HELD_OUT if lessons else ())
     except Exception as e:                       # one bad seed must not end a run of days
         row = dict(seed=seed, saved=False, why=f"error {type(e).__name__}: {e}"[:200])
     return dict(row, sec=round(time.time() - t, 1))
@@ -59,7 +80,7 @@ def report(rows):
           f"{sum(r['steps'] for r in good) / len(good):.0f} steps each, "
           f"{sum(r['pushes'] > 0 for r in good)} with a push, {sum(r.get('miss', False) for r in good)} with a second try, "
           f"{sum(bool(r.get('late')) for r in good)} with a late one")
-    for k, f in (("lesson", lambda r: r.get("lesson", "none")), ("task", lambda r: r["relation"] or "pick"), ("object", lambda r: r["target"].rsplit("_", 1)[0]),
+    for k, f in (("arm", lambda r: r.get("arm", "franka")), ("new object", lambda r: r.get("new", False)), ("lesson", lambda r: r.get("lesson", "none")), ("task", lambda r: r["relation"] or "pick"), ("object", lambda r: r["target"].rsplit("_", 1)[0]),
                  ("room", lambda r: r["room"])):
         c = collections.Counter(f(r) for r in good)
         print(f"{k}:", ", ".join(f"{a} {b}" for a, b in sorted(c.items(), key=lambda x: -x[1])))
@@ -88,7 +109,7 @@ def generate(a, root):
                 pool = ProcessPoolExecutor(a.workers, mp_context=mp.get_context("spawn"), max_tasks_per_child=50)
             while not stop and saved + len(running) < a.demos and len(running) < 2 * a.workers:
                 if seed not in rows:
-                    running[pool.submit(work, seed, str(root), a.push, a.miss, a.split, a.late, a.lessons)] = seed
+                    running[pool.submit(work, seed, str(root), a.push, a.miss, a.split, a.late, a.lessons, a.arms)] = seed
                 seed += 1
             if not running:
                 break
@@ -157,6 +178,8 @@ if __name__ == "__main__":
     p.add_argument("--late", type=float, default=0, help="share of tries that notice a mistake only later: empty hand or lost object")
     p.add_argument("--lessons", nargs="?", const=True, default=False, choices=("turn",),
                    help="only scenes of ita_sim/lessons.py, without the combinations kept for tests; with 'turn' only that lesson")
+    p.add_argument("--arms", nargs="?", const=",".join(ARMS), default="", type=lambda s: tuple(x for x in s.split(",") if x),
+                   help="version 3: these arms in turn (all when no name is given), with the mix of recipe()")
     p.add_argument("--split", default="train", choices=("train", "val"),
                    help="val: rooms and objects that are never trained, only to check a training")
     p.add_argument("--keep-free", type=float, default=5, help="end when the disk has fewer GB free than this")

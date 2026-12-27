@@ -8,7 +8,15 @@ import torch
 from ita_policy.encoders import Eyes, Reader
 from ita_policy.model import Policy, hand_state, look_back, point_rays
 
-CLOSE = (48, 168, 80, 240)               # rows and columns of the hand camera (240 x 320) around the finger tips
+CLOSE = (120, 160)                       # rows and columns of the part of the hand camera (240 x 320) around the finger tips
+LOOK = (48, 80)                          # its first row and column with the Robotiq hand; other hands: ita_sim.arms.ArmKind.look
+
+
+def cut_out(pictures, corner, size=CLOSE):
+    """(B, 3, H, W) and the first row and column of every part -> (B, 3, *size)"""
+    rows = corner[:, :1] + torch.arange(size[0], device=corner.device)
+    cols = corner[:, 1:] + torch.arange(size[1], device=corner.device)
+    return pictures.permute(0, 2, 3, 1)[torch.arange(len(pictures), device=corner.device)[:, None, None], rows[:, :, None], cols[:, None]].permute(0, 3, 1, 2)
 
 
 def part_to_do(chunk, steps: int = 8, still: float = 0.05):
@@ -29,35 +37,35 @@ class Agent:
         self.eyes, self.reader = Eyes(policy.c.vision).to(device), Reader(device)
         self.amp = torch.autocast("cuda", torch.bfloat16, enabled=str(device).startswith("cuda"))
 
-    def prepare(self, b, change=None):
+    def prepare(self, b, change=None, loose=None):
         """b: a batch as made by data.Demos. change: optional function that varies the pictures and
-        the lens numbers K that belong to them (training only)."""
+        the lens numbers K that belong to them (training only). loose: the same for the place of the fixed camera."""
         b = {k: v.to(self.device, non_blocking=True) if torch.is_tensor(v) else v for k, v in b.items()}
         pictures = torch.cat([b["scene"], b["wrist"]])
         if change is not None:
             pictures, K = change(pictures, torch.cat([b["scene_K"], b["wrist_K"]]))
             b["scene_K"], b["wrist_K"] = K.chunk(2)
+        if loose is not None:
+            b["scene_pos"], b["scene_rot"] = loose(b["scene_pos"], b["scene_rot"])
         cams = ["scene", "wrist"]
         if self.close:
-            y0, y1, x0, x1 = CLOSE
-            wrist = pictures.chunk(2)[1]
+            wrist, corner = pictures.chunk(2)[1], b["look"].long()
             assert wrist.shape[-2:] == (240, 320)
             b["close_K"] = b["wrist_K"].clone()
-            b["close_K"][:, 0, 2] -= x0
-            b["close_K"][:, 1, 2] -= y0
+            b["close_K"][:, :2, 2] -= corner.flip(-1)
             b["close_pos"], b["close_rot"] = b["wrist_pos"], b["wrist_rot"]
             cams.append("close")
         with torch.no_grad(), self.amp:
             seen = list(self.eyes(pictures).float().chunk(2))
             if self.close:
-                seen.append(self.eyes(wrist[..., y0:y1, x0:x1]).float())
+                seen.append(self.eyes(cut_out(wrist, corner)).float())
         words, keep = self.reader(b["command"], self.policy.c.apart)
         if "ask" in b:                                                         # training: other words for the same pictures
             b["ask_for"] = (*self.reader(b["ask"], self.policy.c.apart), b["ask_points"])
         o = dict(zip(cams, seen), words=words, keep=keep, past=b["past"],
                  state=hand_state(b["hand_pos"], b["hand_rot"], b["grip"]))
         for c in cams:
-            size = (y1 - y0, x1 - x0) if c == "close" else b[c].shape[-2:]
+            size = CLOSE if c == "close" else b[c].shape[-2:]
             o[c + "_ray"] = point_rays(b[c + "_K"], b[c + "_pos"], b[c + "_rot"], size)
         return o, b
 
@@ -72,6 +80,7 @@ class Agent:
         for c in ("scene", "wrist"):
             for k in ("K", "pos", "rot"):
                 b[f"{c}_{k}"] = torch.tensor(np.stack([x[c][k] for x in cameras]), dtype=torch.float32)
+        b["look"] = torch.tensor([x["wrist"].get("look", LOOK) for x in cameras])
         o, _ = self.prepare(dict(b, command=[o["command"] for o in observations]))
         with self.amp:
             r = self.policy.act(o, over)

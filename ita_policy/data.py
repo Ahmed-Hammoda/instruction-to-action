@@ -3,9 +3,13 @@
 `pack` puts all demos of a folder into two files, because reading single pictures out of thousands of videos is slow:
     pictures.bin   every picture as JPEG, one behind the other
     steps.npz      where each picture starts, and the numbers of every step
+
+With videos=True there is no pictures.bin: the pictures are read out of the videos of the demos, which must stay where they
+are (videos.json). That needs no extra disk and loses nothing, but about ten times more work of the processor per picture.
 """
 import io
 import json
+import os
 from functools import partial
 from pathlib import Path
 
@@ -19,11 +23,17 @@ CAMS = ("scene", "wrist")
 NUMBERS = ("hand_pos", "hand_rot", "grip", "action", "target_pos", "dest_pos", "wrist_cam_pos", "wrist_cam_rot")
 
 
-def _read_demo(path, quality=92):
+def video_frame(file, t):
+    """Picture t of a video as (H, W, 3)."""
+    import decord
+    return decord.VideoReader(str(file), ctx=decord.cpu(0), num_threads=1)[int(t)].asnumpy()
+
+
+def _read_demo(path, quality=92, videos=False):
     from ita_sim.record import load_demo
-    d = load_demo(path)
+    d = load_demo(path, images=not videos)
     jpg = []
-    for t in range(d["meta"]["steps"]):
+    for t in range(0 if videos else d["meta"]["steps"]):
         for c in CAMS:
             b = io.BytesIO()
             Image.fromarray(d[c][t]).save(b, "JPEG", quality=quality)
@@ -37,14 +47,14 @@ def _read_demo(path, quality=92):
     return jpg, rows, cam, d["meta"]
 
 
-def pack(demos, out, workers: int = 4, quality: int = 92):
+def pack(demos, out, workers: int = 4, quality: int = 92, videos: bool = False):
     """demos: folders of clean demos."""
     import multiprocessing as mp
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     size, rows, cams, metas, at = [], [], [], [], 0
     with open(out / "pictures.tmp", "wb") as f, mp.get_context("spawn").Pool(workers) as pool:
-        for i, (jpg, r, cam, meta) in enumerate(pool.imap(partial(_read_demo, quality=quality), demos, chunksize=4)):
+        for i, (jpg, r, cam, meta) in enumerate(pool.imap(partial(_read_demo, quality=quality, videos=videos), demos, chunksize=4)):
             f.write(b"".join(jpg))
             size += [len(j) for j in jpg]
             rows.append(r), cams.append(cam), metas.append(meta)
@@ -55,7 +65,11 @@ def pack(demos, out, workers: int = 4, quality: int = 92):
              demo=np.repeat(np.arange(len(steps)), steps), metas=json.dumps(metas),
              **{k: np.concatenate([r[k] for r in rows]) for k in rows[0]},
              **{k: np.stack([c[k] for c in cams]) for k in cams[0]})
-    (out / "pictures.tmp").replace(out / "pictures.bin")
+    if videos:
+        (out / "pictures.tmp").unlink()
+        (out / "videos.json").write_text(json.dumps([Path(os.path.relpath(d, out)).as_posix() for d in demos]))
+    else:
+        (out / "pictures.tmp").replace(out / "pictures.bin")
 
 
 def valid_steps(pushed, learn, t, end, horizon):
@@ -132,7 +146,7 @@ class Demos(torch.utils.data.Dataset):
     early_turns: the same number for turns far away from the object, where the direction can hardly be seen (None: like turns,
     0: leave them out). The demos of the lesson "turn" show the turn above the object.
     repeat: one number per folder, all its examples come so many times.
-    objects: file of scripts/v2_objects.py. With it every example also has a question about the same pictures: another
+    objects: file of scripts/v2_objects.py, or "saved" when all demos are new enough to know their objects. With it every example also has a question about the same pictures: another
     sentence of the training demos (`sentences`) that fits what is on the table, and the points it means.
     """
 
@@ -141,6 +155,7 @@ class Demos(torch.utils.data.Dataset):
         folders = [Path(f) for f in (folder if isinstance(folder, (list, tuple)) else [folder])]
         self.folders, self.horizon, self.files = folders, horizon, None
         parts, self.metas, self.starts, demos, steps = [], [], [], 0, [0]
+        self.videos = []                                                       # per demo: its folder, or None when its pictures are in pictures.bin
         self.all_pos = []                                                      # per folder: all objects at every step, or None
         for f in folders:
             with np.load(f / "steps.npz") as z:
@@ -148,6 +163,8 @@ class Demos(torch.utils.data.Dataset):
             self.metas += json.loads(str(z.pop("metas")))
             z.setdefault("learn", np.ones(len(z["demo"]), bool))
             self.starts.append(z.pop("start")), z.pop("first")
+            v = f / "videos.json"
+            self.videos += [str(f / x) for x in json.loads(v.read_text())] if v.exists() else [None] * (len(self.metas) - demos)
             self.all_pos.append(z.pop("all_pos", None))
             z["demo"] = z["demo"] + demos
             demos, steps = len(self.metas), steps + [steps[-1] + len(z["demo"])]
@@ -173,7 +190,7 @@ class Demos(torch.utils.data.Dataset):
         self.steps = np.flatnonzero(chosen[self.z["demo"]] & self.z["learn"])
         self.z["turn"] = missing_turn(self.z["hand_rot"], self.z["action"][:, 6] > 0, self.z["demo"])
         far = np.abs(self.z["turn"]) > np.radians(20)
-        above = np.array([m.get("lesson") == "turn" or "taken_at" in m for m in self.metas])[self.z["demo"]]
+        above = np.array([m.get("above", m.get("lesson") == "turn") or "taken_at" in m for m in self.metas])[self.z["demo"]]
         if early_turns == 0:
             self.steps = self.steps[~far[self.steps] | above[self.steps]]
         soon = np.minimum(np.arange(len(far)) + horizon // 2, self.z["first"][self.z["demo"] + 1] - 1)
@@ -199,7 +216,7 @@ class Demos(torch.utils.data.Dataset):
         self.table, rows = [], {}
         if not file:
             return
-        for r in map(json.loads, Path(file).read_text().splitlines()):
+        for r in map(json.loads, Path(file).read_text().splitlines() if file != "saved" else ()):
             if r["ok"]:
                 rows.setdefault(r["seed"], []).append(r)
         for d, m in enumerate(self.metas):
@@ -237,9 +254,11 @@ class Demos(torch.utils.data.Dataset):
         texts = sorted(self.sentences[c])
         return texts[rng.integers(len(texts))], np.stack([at[here[c[0]]], at[here[c[1]]] if c[1] else np.full(3, np.nan, np.float32)])
 
-    def _picture(self, step, cam):
+    def _picture(self, step, cam, d):
+        if self.videos[d]:
+            return torch.from_numpy(video_frame(f"{self.videos[d]}/{CAMS[cam]}.mp4", step - self.path_first[d])).permute(2, 0, 1)
         if self.files is None:                               # opened in each worker process
-            self.files = [np.memmap(f / "pictures.bin", np.uint8, "r") for f in self.folders]
+            self.files = [np.memmap(f / "pictures.bin", np.uint8, "r") if (f / "pictures.bin").exists() else None for f in self.folders]
         n = np.searchsorted(self.begins, step, side="right") - 1
         i = 2 * (step - self.begins[n]) + cam
         a, b = self.starts[n][i:i + 2]
@@ -256,7 +275,8 @@ class Demos(torch.utils.data.Dataset):
         more = dict(zip(("ask", "ask_points"), self._ask(i, t, d))) if self.table else {}
         return dict(
             more, finished=np.float32(z["finished"][t]),
-            scene=self._picture(self.picture[t], 0), wrist=self._picture(self.picture[t], 1), command=self.metas[d]["command"],
+            scene=self._picture(self.picture[t], 0, d), wrist=self._picture(self.picture[t], 1, d), command=self.metas[d]["command"],
+            look=np.array(self.metas[d].get("look", (48, 80))),
             past=look_back(self.path, self.picture[t], self.path_first[d]),
             hand_pos=z["hand_pos"][t], hand_rot=z["hand_rot"][t], grip=np.float32(z["grip"][t]),
             scene_K=z["scene_cam_K"][d], scene_pos=z["scene_cam_pos"][d], scene_rot=z["scene_cam_rot"][d],

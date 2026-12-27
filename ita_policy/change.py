@@ -37,6 +37,15 @@ def shift_and_zoom(x, K, g=None, zoom=0.1, shift=0.06, unchanged=0.25):
     return x, K
 
 
+def loose_camera(pos, rot, g=None, cm=0.5, degrees=0.5):
+    """The place of the fixed camera as somebody would measure it on a real table: a little wrong. pos (B, 3), rot (B, 3, 3)."""
+    n = torch.randn(2, len(pos), 3, device=pos.device, generator=g)
+    w = n[1] * (degrees / 57.3)
+    turn = torch.linalg.matrix_exp(torch.stack([torch.stack([0 * w[:, 0], -w[:, 2], w[:, 1]], -1), torch.stack([w[:, 2], 0 * w[:, 0], -w[:, 0]], -1),
+                                                torch.stack([-w[:, 1], w[:, 0], 0 * w[:, 0]], -1)], 1).float())
+    return pos + n[0] * cm / 100, turn @ rot
+
+
 def change(pictures, K, g=None):
     """What training uses."""
     return shift_and_zoom(colours(pictures, g), K, g)

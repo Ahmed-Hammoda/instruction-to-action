@@ -136,34 +136,36 @@ class RoomMap:
     def xy(self, ij):
         return self.origin + (np.asarray(ij) + 0.5) * CELL
 
-    def sample_spot(self, rng, tries: int = 400) -> Spot | None:
+    def sample_spot(self, rng, tries: int = 400, near_far=(0.36, 0.70), on_table: float = 0.0, space: float = 0.17, wide: bool = False) -> Spot | None:
         """Random robot place next to a free surface, or None when the room has none."""
-        stand = np.argwhere(self.stand > 0.17)
+        stand = np.argwhere(ndimage.distance_transform_edt(self.table) * CELL > 0.08 if on_table else self.stand > space)
         tab = np.argwhere(self.table)
         if not len(stand) or len(tab) < 40:
             return None
         txy, tz = self.xy(tab), self.height[tuple(tab.T)]
+        few = 20 if on_table else 45                          # cells of free surface that are enough
         for _ in range(tries):
             b = self.xy(stand[rng.integers(len(stand))])
             r = np.linalg.norm(txy - b, axis=1)
-            near = (r > 0.36) & (r < 0.70)
-            if near.sum() < 45:
+            near = (r > near_far[0]) & (r < near_far[1])
+            if near.sum() < few:
                 continue
-            h = tz[near][rng.integers(near.sum())]
+            h = self.height[tuple(((b - self.origin) / CELL).astype(int))] if on_table else tz[near][rng.integers(near.sum())]
             near &= np.abs(tz - h) < 0.012
             to = txy[near] - b
             mid = to.mean(0)
-            if near.sum() < 45 or np.linalg.norm(mid) < 0.3:
+            if near.sum() < few or not on_table and np.linalg.norm(mid) < near_far[0] - 0.06:
                 continue
-            yaw = np.arctan2(mid[1], mid[0])
+            yaw = rng.uniform(-np.pi, np.pi) if on_table else np.arctan2(mid[1], mid[0])
             off = np.abs((np.arctan2(to[:, 1], to[:, 0]) - yaw + np.pi) % (2 * np.pi) - np.pi)
             keep = off < np.radians(55)
-            if keep.sum() < 45:
+            if keep.sum() < few:
                 continue
             level = self.table & (np.abs(self.height - h) < 0.012)
             margin = ndimage.distance_transform_edt(level) * CELL
             sel = tab[near][keep]
             # base height: a bit below or above the surface, like an arm on its own stand
-            z = max(self.ground + 0.05, h - 0.05 + rng.uniform(-0.05, 0.05))
-            return Spot(np.array([*b, z]), float(yaw), float(np.median(tz[near])), self.ground, self.xy(sel), margin[tuple(sel.T)])
+            z = h + on_table + rng.uniform(-0.01, 0.01) if on_table else \
+                max(self.ground + 0.05, h - 0.05 + rng.uniform(*((-0.15, 0.1) if wide else (-0.05, 0.05))))
+            return Spot(np.array([*b, z]), float(yaw), float(np.median(tz[near])), float(h) if on_table else self.ground, self.xy(sel), margin[tuple(sel.T)])
         return None

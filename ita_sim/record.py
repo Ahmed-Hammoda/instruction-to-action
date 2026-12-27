@@ -18,9 +18,10 @@ from ita_sim.expert import Expert
 from ita_sim.robot import CONTROL_DT
 from ita_sim.scene import WRIST_CAM
 
-FORMAT = 5                    # 3: learn (False for steps that are wrong on purpose), misses, shorter waits
+FORMAT = 6                    # 3: learn (False for steps that are wrong on purpose), misses, shorter waits
                               # 4: after a miss the fingers stay closed until the hand is up again
                               # 5: some have a lesson, see lessons.py. Later also with the way of all objects
+                              # 6: with the name of the arm; new objects, wide (EnvConfig.wide)
 
 
 MOST = 9                      # objects of which the way is saved
@@ -67,17 +68,18 @@ def _write_video(path, frames, fps):
 
 
 def make_demo(env: HouseEnv, seed: int, root, push_chance: float = 0.4, miss_chance: float = 0.0,
-              late_chance: float = 0.0, lesson: bool | str = False, without=()) -> dict:
+              late_chance: float = 0.0, lesson: bool | str = False, without=(), new: bool = False, above: bool = False) -> dict:
     """Play one seed and save it if it is clean. Returns one line for the list of all seeds.
-    lesson: a scene of lessons.py, True for the usual mix or the name of one lesson. without: tasks (object, place, relation) that are not wanted."""
+    lesson: a scene of lessons.py, True for the usual mix or the name of one lesson. without: tasks (object, place, relation) that are not wanted.
+    new: the wanted object is one of assets.NEW_KINDS. above: the hand turns only above the object."""
     rng = np.random.default_rng([seed, 1])                   # apart from the scene's own random numbers
     todo = lessons.plan(seed, env, lesson if isinstance(lesson, str) else "") if lesson else None
-    words = tuple(todo["words"]) if lesson else tasks.balanced_words(rng, env.words, env.can_pick)
+    words = tuple(todo["words"]) if lesson else tasks.new_words(rng, env.words) if new else tasks.balanced_words(rng, env.words, env.can_pick)
     speed = float(rng.uniform(0.7, 1.0))
     room = int(rng.choice(env.rooms))                        # fixed, or rooms with large tables would win
     if lesson:
         room = todo["room"]
-    row = dict(seed=seed, words=words, speed=round(speed, 3), room=room, saved=False, **(dict(lesson=todo["lesson"]) if lesson else {}))
+    row = dict(seed=seed, words=words, speed=round(speed, 3), room=room, saved=False, arm=env.cfg.arm, look=env.kind.look, wide=env.cfg.wide, new=new, above=above or lesson == "turn", **(dict(lesson=todo["lesson"]) if lesson else {}))
     if words in without:
         return dict(row, why="kept for tests")
     try:
@@ -86,7 +88,7 @@ def make_demo(env: HouseEnv, seed: int, root, push_chance: float = 0.4, miss_cha
         return dict(row, why="no scene")
     t, push, log = env.task, Push(rng, push_chance), []
     row.update(on_table(env))
-    expert = Expert(env, speed, miss_chance, np.random.default_rng([seed, 2]), late_chance, lesson == "turn")
+    expert = Expert(env, speed, miss_chance, np.random.default_rng([seed, 2]), late_chance, row["above"])
 
     r = expert.run(lambda obs, action, executed: log.append(one_step(env, obs, action, executed, expert.learn)), push)
     row.update(command=t.command, skill=t.skill, relation=t.relation, target=t.target.item.name,
@@ -170,6 +172,8 @@ def replay_demo(env: HouseEnv, path) -> tuple[bool, float]:
     """
     d = load_demo(path, images=False)
     m = d["meta"]
+    env.use(m.get("arm", "franka"))
+    env.cfg.wide = m.get("wide", False)
     obs = lessons.begin(env, m["seed"], lessons.plan(m["seed"], env, "turn" if m["lesson"] == "turn" else "")) if m.get("lesson") else \
         env.reset(m["seed"], room=m["room"], words=tuple(m["words"]))
     info, worst, env.cfg.max_steps = dict(success=False), 0.0, max(env.cfg.max_steps, m["steps"] + 1)

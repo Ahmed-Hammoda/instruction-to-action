@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("MUJOCO_GL", "egl")
 os.environ.setdefault("MESA_D3D12_DEFAULT_ADAPTER_NAME", "NVIDIA")     # WSL: else it draws on the slow built-in chip
 SIZE = (720, 960)                          # height, width of the big picture
+EDGE = "too close to the edge"
 FIRST_SEED = 3_000_000                     # demos and tests use lower ones, so every scene here is new
 KINDS_OF_ROOM = {0: "Kitchen", 2: "Living room", 3: "Bedroom", 4: "Bathroom"}
 
@@ -242,14 +243,14 @@ class Robot:
             return True
         return False
 
-    def build_or_stay(self, room, words=None) -> bool:
+    def build_or_stay(self, room) -> bool:
         """Like build, but when it is impossible the scene from before comes back just as it was."""
         import mujoco
         import numpy as np
         old, s, kind, used, start = self.made, self.env.scene, mujoco.mjtState.mjSTATE_INTEGRATION, self.used, self.start
         now = np.zeros(mujoco.mj_stateSize(s.m, kind))
         mujoco.mj_getState(s.m, s.d, now, kind)
-        if self.build(room, words):
+        if self.build(room):
             return True
         env = self.house(old[0], old[1])
         env.reset(old[2], room=old[0], words=old[1], tries=8)          # the same seed gives the same scene
@@ -376,16 +377,14 @@ class Robot:
             self.board.set(task=None, phases=[], result=None)
             self.board.say(why, "info")
             return
-        if why:
-            self.board.set(wait="Making a scene with " + " and ".join(f"the {w}" for w in m.words[:2] if w))
-            if not self.build_or_stay(self.room, m.words):
-                self.board.say(f"I can't do this here: {why}. I also could not build a new scene for it in this room. "
-                               "Try again, or another room.", "error")
-                return
-            self.board.set(wait="")
-            self.board.say(f"New scene, because {why}.", "info")
-            if self.room not in self.trained and self.env.object_split == "train":
-                self.board.say("There is no new model of one of these objects, so all objects here are ones it knows.", "info")
+        if why.endswith(EDGE):
+            self.board.say(f"{why[0].upper()}{why[1:]}, but I try.", "info")
+        elif why:                                                      # never another scene: only the user changes that
+            self.board.set(task=None, phases=[], result=None)
+            s = self.env.scene
+            things = [p.word for p in s.placed if s.centre(p)[2] > s.spot.height - 0.02]
+            self.board.say(f"I can't do this here: {why}. On this table: {', '.join(things) or 'nothing'}.", "refused")
+            return
         self.drive(m.words, sentence, m.trained)
 
     # ------------------------------------------------------------------ one task
@@ -414,13 +413,14 @@ class Robot:
                 return f"my camera does not see the {p.word}"
         if not a.item.graspable:
             return f"this {a.word} is too flat for my fingers"
+        edge = ""
         if s.spot.margin[np.argmin(np.linalg.norm(s.spot.cells - a.xy, axis=1))] < 0.3 * a.radius:
-            return f"the {a.word} is too close to the edge"        # the tests ask for more room; here it may try
+            edge = f"the {a.word} is {EDGE}"                       # the tests ask for more room; here it may try
         if relation == "next to":
             others = [p for p in s.placed if p is not a and p is not b]
             if gap < NEXT_TO + 0.02 or not len(self.env.free_next_to([a, b, *others], s.spot)):
                 return f"there is no free place next to the {b.word}"
-        return ""
+        return edge
 
     def fits(self, words) -> bool:
         return not self.why_not(words)

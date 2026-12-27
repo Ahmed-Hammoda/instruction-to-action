@@ -1,4 +1,4 @@
-"""The arm. One interface for the simulated Franka now and a real arm later.
+"""The arm. One interface for all simulated arms (arms.py) now and a real arm later.
 
 All poses are in the robot base frame, so a policy or a demonstrator never needs to know where the
 robot stands, and never needs the simulator to move the arm.
@@ -9,9 +9,9 @@ from typing import Protocol
 import mujoco
 import numpy as np
 
-from ita_sim import assets
+from ita_sim.arms import ARMS, joint_names, robot_spec
 
-HOME = np.array([0, -0.7853, 0, -2.35619, 0, 1.57079, 0.0])
+HOME = np.array(ARMS["franka"].home)          # of the Franka; every other arm starts with its hand at the same place
 PREFIX = "robot_0/"
 CONTROL_DT = 0.066            # seconds per action, the same as the MolmoBot demonstrations
 MAX_MOVE = 0.035              # metres per action at full scale
@@ -21,7 +21,7 @@ MAX_JOINT = 0.15              # radians per action, below the real FR3 speed lim
 
 @dataclass
 class ArmState:
-    q: np.ndarray             # 7 joint angles
+    q: np.ndarray             # joint angles
     pos: np.ndarray           # hand position in the base frame
     rot: np.ndarray           # hand rotation matrix in the base frame
     grip: float               # 0 open, 1 closed
@@ -52,20 +52,36 @@ def rotmat(v):
 class Kinematics:
     """Hand pose from joint angles and back, on a model that contains only the robot."""
 
-    def __init__(self):
-        self.m = mujoco.MjModel.from_xml_path(str(assets.robot_xml()))
+    def __init__(self, arm: str = "franka"):
+        self.arm = arm
+        self.m = robot_spec(arm).compile()
         self.d = mujoco.MjData(self.m)
         self.site = self.m.site("gripper/grasp_site").id
-        j = [self.m.joint(f"fr3_joint{i}") for i in range(1, 8)]
+        j = [self.m.joint(n) for n in joint_names(arm)]
         self.jq, self.jv = [x.qposadr[0] for x in j], [x.dofadr[0] for x in j]
         self.limits = np.array([x.range for x in j]) + [[0.02, -0.02]]
+        self.home = np.array(ARMS[arm].home, float)
+        if arm != "franka":
+            self.home = self._home()
         # which axes of the hand frame close the fingers and point out of the hand
-        p, R = self.fk(HOME)
-        a = R.T @ (self.d.geom("gripper/left_pad2").xpos - self.d.geom("gripper/right_pad2").xpos)
+        p, R = self.fk(self.home)
+        a = R.T @ (self.d.geom(ARMS[arm].pads[0]).xpos - self.d.geom(ARMS[arm].pads[1]).xpos)
         self.close_axis = int(np.argmax(abs(a)))
         out = R.T @ np.array([0, 0, -1.0])
         self.out_axis = int(np.argmax(abs(out)))
         self.out_sign = float(np.sign(out[self.out_axis]))
+
+    def _home(self):
+        """The pose in which the hand is where the Franka holds it at its start."""
+        pos, rot = Kinematics("franka").fk(HOME)
+        pos, rot = np.array(ARMS[self.arm].start or pos), rotmat([0, 0, ARMS[self.arm].start_turn]) @ rot
+        q = self.home
+        for _ in range(300):
+            q = self.ik(q, pos, rot, 1)
+        p, R = self.fk(q)
+        if np.linalg.norm(p - pos) > 0.002 or np.linalg.norm(rotvec(rot @ R.T)) > 0.01:
+            raise ValueError(f"{self.arm}: the hand does not reach the start, {np.linalg.norm(p - pos):.3f} m away")
+        return q
 
     def fk(self, q):
         self.d.qpos[self.jq] = q
@@ -83,8 +99,8 @@ class Kinematics:
             mujoco.mj_jacSite(self.m, self.d, jp, jr, self.site)
             J = np.r_[jp[:, self.jv], jr[:, self.jv]]
             dq = J.T @ np.linalg.solve(J @ J.T + 1e-4 * np.eye(6), v)
-            N = np.eye(7) - np.linalg.pinv(J, rcond=1e-2) @ J
-            q = np.clip(q + dq + N @ (0.02 * (HOME - q)), *self.limits.T)
+            N = np.eye(len(q)) - np.linalg.pinv(J, rcond=1e-2) @ J
+            q = np.clip(q + dq + N @ (0.02 * (self.home - q)), *self.limits.T)
         return start + np.clip(q - start, -MAX_JOINT, MAX_JOINT)
 
     def top_down(self, yaw):
@@ -122,20 +138,23 @@ class HandController:
         self.arm.command(self.q, self.grip)
 
 
-class SimFranka:
-    """Franka FR3 with a Robotiq 2F-85 gripper inside a MuJoCo scene."""
+class SimArm:
+    """One of the arms inside a MuJoCo scene."""
 
     def __init__(self, m, d, kin: Kinematics):
         self.m, self.d, self.kin = m, d, kin
-        j = [m.joint(f"{PREFIX}fr3_joint{i}") for i in range(1, 8)]
-        self.jq = [x.qposadr[0] for x in j]
-        self.act = [m.actuator(f"{PREFIX}fr3_joint{i}").id for i in range(1, 8)]
-        self.finger = next(i for i in range(m.nu)
-                           if "fingers" in (mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_ACTUATOR, i) or ""))
-        self.range = m.actuator_ctrlrange[self.finger].copy()
-        self.pads = [m.geom(f"{PREFIX}gripper/{s}_pad2").id for s in ("left", "right")]
-        d.qpos[self.jq] = HOME
-        self.command(HOME, 0.0)
+        names = [PREFIX + n for n in joint_names(kin.arm)]
+        self.jq = [m.joint(n).qposadr[0] for n in names]
+        self.act = [next(i for i in range(m.nu) if m.actuator_trnid[i, 0] == m.joint(n).id
+                         and m.actuator_trntype[i] == mujoco.mjtTrn.mjTRN_JOINT) for n in names]
+        kind = ARMS[kin.arm]
+        self.finger = m.actuator(PREFIX + kind.fingers).id
+        self.range = kind.grip or m.actuator_ctrlrange[self.finger].copy()
+        self.pads = [m.geom(PREFIX + p).id for p in kind.pads]
+        for j in {int(m.actuator_trnid[self.finger, 0])} if kind.grip else ():
+            d.qpos[m.jnt_qposadr[j]] = kind.grip[0]                # starts open
+        d.qpos[self.jq] = kin.home
+        self.command(kin.home, 0.0)
         mujoco.mj_forward(m, d)
         self.open_width = self._pad_gap()
 

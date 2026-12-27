@@ -35,6 +35,7 @@ if __name__ == "__main__":
     p.add_argument("--out", required=True)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--quality", type=int, default=92, help="of the pictures (JPEG); 85 needs about a third less disk")
+    p.add_argument("--videos", action="store_true", help="only the numbers; the pictures stay in the videos of the demos")
     p.add_argument("--limit", type=int, default=0, help="only the first N demos")
     a = p.parse_args()
     todo = []
@@ -49,5 +50,5 @@ if __name__ == "__main__":
     todo = [t for t, b in zip(todo, bad) if not b]
     print(f"{sum(bad)} demos skipped, because they let go of a good grasp", flush=True)
     out = Path(a.out).expanduser()
-    pack(todo, out, a.workers, a.quality)
+    pack(todo, out, a.workers, a.quality, a.videos)
     print(f"{len(todo)} demos, {sum(f.stat().st_size for f in out.iterdir()) / 2**30:.2f} GB")

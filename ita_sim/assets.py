@@ -72,6 +72,7 @@ class Kind:
     holds: str = ""           # "on" or "in" when it can be a destination
     small: bool = False       # fits in a bowl
     grab: float = 0.035       # how far below its top the fingers hold it (metres)
+    floor: float = 0.015      # the fingers stay at least this far above the table; less for flat things
 
 
 KINDS = {k.word: k for k in [
@@ -88,12 +89,57 @@ KINDS = {k.word: k for k in [
     Kind("bowl", "Bowl", 0.25, grasp="rim", holds="in", grab=0.035),
     Kind("plate", "Plate", 0.45, grasp="none", holds="on"),
 ]}
+# Things that version 2 has never seen, in demos or in tests. They are a list of their own, so every scene of the 12 kinds
+# above stays the same. Big ones are made small enough for the hand, like the toy or travel version of the thing.
+FLAT = 0.007
+NEW_KINDS = {k.word: k for k in [
+    Kind("alarm clock", "AlarmClock", 0.25, max_width=0.07),
+    Kind("spray bottle", "SprayBottle", 0.35, max_width=0.07, grab=0.04),
+    Kind("book", "Book", 0.15, max_width=0.075, floor=FLAT),
+    Kind("phone", "Cellphone", 0.17, max_width=0.072, floor=FLAT),
+    Kind("pen", "Pen", 0.02, floor=FLAT),
+    Kind("pencil", "Pencil", 0.02, floor=FLAT),
+    Kind("bottle", "Bottle", 0.35, max_width=0.07, grab=0.065),
+    Kind("bread", "Bread", 0.15, max_width=0.07),
+    Kind("fork", "Fork", 0.05, floor=FLAT),
+    Kind("spoon", "Spoon", 0.05, floor=FLAT),
+    Kind("ladle", "Ladle", 0.10, max_width=0.07, floor=FLAT),
+    Kind("spatula", "Spatula", 0.08, floor=FLAT),
+    Kind("lettuce", "Lettuce", 0.15, max_width=0.07),
+    Kind("wine bottle", "WineBottle", 0.60, max_width=0.07, grab=0.08),
+    Kind("paper towel roll", "PaperTowel", 0.20, max_width=0.07, grab=0.06),
+    Kind("bar of soap", "SoapBar", 0.10, small=True),
+    Kind("remote control", "Remotes", 0.12, floor=FLAT),
+    Kind("keys", "KeyChain", 0.05, floor=FLAT, small=True, max_width=0.05),
+    Kind("aluminum foil", "AluminumFoil", 0.20),
+    Kind("candle", "Candle", 0.20, small=True),
+    Kind("newspaper", "Newspaper", 0.10, max_width=0.07, floor=FLAT),
+    Kind("statue", "Statue", 0.35, max_width=0.07, grab=0.05),
+    Kind("teddy bear", "TeddyBear", 0.06, max_width=0.07),
+    Kind("tissue box", "TissueBox", 0.12, max_width=0.075),
+    Kind("vase", "Vase", 0.30, max_width=0.07, grab=0.05),
+    Kind("watch", "Watch", 0.06, floor=FLAT, small=True),
+    Kind("dumbbell", "Dumbbell", 0.50, max_width=0.07),
+    Kind("ball", "Basketball", 0.06, max_width=0.066, small=True),
+]}
+ALL_KINDS = {**KINDS, **NEW_KINDS}
+# About 1 cm thick (keys: 7 mm): the fingers close but the scripted teacher does not get them up yet, so no task asks for them.
+TOO_THIN = {"pen", "pencil", "fork", "spoon", "spatula", "keys"}
+# What must not be near them, because the same words would fit it too.
+NEW_CLASH = {"bottle": {"soap bottle", "spray bottle", "wine bottle"}, "pen": {"pencil"}, "pencil": {"pen"},
+             "spoon": {"ladle"}, "vase": {"cup"}, "bar of soap": {"soap bottle", "sponge"}}
 # Same shape, only the powder inside is a little darker, and from above there is no difference at all.
 SAME_LOOK = {"salt shaker": "pepper shaker", "pepper shaker": "salt shaker"}
 # the rooms' own objects use other category names
 ROOM_WORDS = {"Apple": "apple", "Tomato": "tomato", "Potato": "potato", "Egg": "egg", "Mug": "mug",
               "Cup": "cup", "SoapBottle": "soap bottle", "SaltShaker": "salt shaker",
               "PepperShaker": "pepper shaker", "DishSponge": "sponge", "Bowl": "bowl", "Plate": "plate"}
+NEW_ROOM_WORDS = {"AlarmClock": "alarm clock", "SprayBottle": "spray bottle", "Book": "book", "CellPhone": "phone", "Pen": "pen",
+                  "Pencil": "pencil", "Bottle": "bottle", "Bread": "bread", "Fork": "fork", "Spoon": "spoon", "Ladle": "ladle",
+                  "Spatula": "spatula", "Lettuce": "lettuce", "WineBottle": "wine bottle", "PaperTowelRoll": "paper towel roll",
+                  "SoapBar": "bar of soap", "RemoteControl": "remote control", "KeyChain": "keys", "AluminumFoil": "aluminum foil",
+                  "Candle": "candle", "Newspaper": "newspaper", "Statue": "statue", "TeddyBear": "teddy bear",
+                  "TissueBox": "tissue box", "Vase": "vase", "Watch": "watch", "Dumbbell": "dumbbell", "BasketBall": "ball"}
 ROOM_KG = {"Lettuce": 0.5, "Bread": 0.5, "Pan": 1.2, "Pot": 1.5, "Kettle": 1.0, "Knife": 0.12,
            "ButterKnife": 0.06, "Fork": 0.05, "Spoon": 0.05, "Spatula": 0.08, "Ladle": 0.12,
            "Vase": 0.8, "Statue": 1.0, "Bottle": 0.6, "WineBottle": 1.2, "PaperTowelRoll": 0.25,
@@ -122,7 +168,7 @@ class Item:
     @property
     def graspable(self) -> bool:
         """Shallow bowls have such slanted walls that fingers pointing down slide off; they only hold things."""
-        kind = KINDS[self.word]
+        kind = ALL_KINDS[self.word]
         return kind.grasp == "body" or (kind.grasp == "rim" and self.size[2] > 0.4 * self.size[:2].min())
 
     @property
@@ -149,9 +195,9 @@ def _measure(path: Path):
     return lo, hi
 
 
-def build_index() -> list[Item]:
+def build_index(kinds=KINDS) -> list[Item]:
     items, root = [], assets_dir()
-    for kind in KINDS.values():
+    for kind in kinds.values():
         rows = []
         for p in sorted(root.glob(f"objects/thor/*/{kind.folder}/Prefab*/**/*.xml")):
             if not re.search(r"_\d+$", p.stem) or p.stem != p.parent.name:
@@ -177,12 +223,12 @@ def build_index() -> list[Item]:
     return items
 
 
-@lru_cache(maxsize=1)
-def _index() -> tuple:
-    f = cache_dir() / "objects_v3.json"
+@lru_cache(maxsize=2)
+def _index(new: bool = False) -> tuple:
+    f = cache_dir() / ("objects_new_v1.json" if new else "objects_v3.json")
     if not f.exists():
         tmp = f.with_suffix(f".{os.getpid()}")
-        tmp.write_text(json.dumps([asdict(i) for i in build_index()]))
+        tmp.write_text(json.dumps([asdict(i) for i in build_index(NEW_KINDS if new else KINDS)]))
         tmp.replace(f)
     return tuple(Item(**r) for r in json.loads(f.read_text()))
 
@@ -190,3 +236,11 @@ def _index() -> tuple:
 def items(word: str | None = None, split: str | None = None) -> list[Item]:
     """Object models. Types with fewer than 3 models are all 'train', so asking for test may be empty."""
     return [i for i in _index() if (word is None or i.word == word) and (split is None or i.split == split)]
+
+
+def new_items(word: str, split: str | None = None) -> list[Item]:
+    """Models of a kind in NEW_KINDS. Version 2 never trained with any of them. For version 3 every fourth model of a kind
+    is kept for tests (split="test"); kinds with fewer than four are only for training."""
+    found = [i for i in _index(True) if i.word == word]
+    kept = [i for k, i in enumerate(sorted(found, key=lambda i: i.name)) if k % 4 == 3]
+    return found if split is None else kept if split == "test" else [i for i in found if i not in kept]

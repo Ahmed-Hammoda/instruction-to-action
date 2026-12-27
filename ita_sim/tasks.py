@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ita_sim.assets import KINDS
+from ita_sim.assets import KINDS, NEW_CLASH, NEW_KINDS, TOO_THIN
 from ita_sim.scene import Placed, Scene
 
 PICK = ["pick up the {a}", "lift the {a}", "grab the {a}", "take the {a}"]
@@ -14,7 +14,7 @@ PLACE = {
 }
 LIFT = 0.08                    # metres
 NEXT_TO = 0.10                 # largest gap that still counts as "next to"
-ROUND = {"apple", "egg", "potato", "tomato"}   # may roll a little: for them "fallen over" means nothing
+ROUND = {"apple", "egg", "potato", "tomato", "ball"}   # may roll a little: for them "fallen over" means nothing
 LEAN = 0.04                    # heights come from a box around the object; when it leans, the box reaches lower than the object
 
 
@@ -79,6 +79,16 @@ def balanced_words(rng, available: set[str], can_pick: set[str]) -> tuple[str, s
                                   and (KINDS[a].small if relation == "in" else a != "bowl")))]
     a, b = pairs[rng.integers(len(pairs))]
     return a, b, relation
+
+
+def new_words(rng, available: set[str]) -> tuple[str, str | None, str]:
+    """A task with an object the policy has never seen. The place is one it knows, so only the object is new."""
+    relation = str(rng.choice(["", "on", "in", "next to"]))
+    a = str(rng.choice([w for w, k in NEW_KINDS.items() if w not in TOO_THIN and (relation != "in" or k.small)]))
+    if not relation:
+        return a, None, ""
+    clash = NEW_CLASH.get(a, ())
+    return a, str(rng.choice([b for b in sorted(available) if b not in clash and relation in ("next to", KINDS[b].holds)])), relation
 
 
 def command(rng, skill, a, b, relation) -> str:

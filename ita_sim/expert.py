@@ -1,6 +1,7 @@
 """Scripted demonstrator. It may look at the simulator's true object positions; the policy never does."""
 import numpy as np
 
+from ita_sim.arms import JAW
 from ita_sim.env import HouseEnv
 from ita_sim.robot import MAX_MOVE, MAX_TURN, rotvec
 from ita_sim.tasks import LIFT, ROUND
@@ -24,6 +25,8 @@ class Expert:
         self.rng = rng if rng is not None else np.random.default_rng()
         self.miss = bool(self.rng.random() < miss)
         self.late = str(self.rng.choice(["empty", "drop"])) if late and self.rng.random() < late else ""
+        kind = env.kind               # best: distance from the base to put things; long: farther is harder; off: way up after letting go
+        self.best, self.long, self.off = ((kind.near + kind.far) / 2, kind.far - 0.05, 0.07) if kind.on_table else (0.5, 0.6, 0.12)
         self.free = False             # True while the hand moves with nothing close to it
         self.learn = True             # False while it does something wrong on purpose
 
@@ -46,6 +49,12 @@ class Expert:
                 raise Stuck(f"hand stays {100 * real:.1f} cm away")
             v = e / MAX_MOVE
             v *= min(1.0, speed * self.speed / max(np.linalg.norm(v), 1e-9))
+            if self.env.kind.on_table:                              # around its own base, not across it
+                to = c.pos[:2] + v[:2] * MAX_MOVE
+                r, keep = np.linalg.norm(to), min(0.19, np.linalg.norm(pos[:2]))
+                if 1e-6 < r < keep:
+                    v[:2] = (to * keep / r - c.pos[:2]) / MAX_MOVE
+                    v /= max(1.0, np.linalg.norm(v))
             yield np.r_[v, np.clip(w / MAX_TURN, -0.6, 0.6), 1.0 if grip else -1.0]
         raise Stuck("too slow")
 
@@ -81,10 +90,13 @@ class Expert:
             for side in ((1, -1) if p.kind.grasp == "rim" else (0,)):
                 d = s.R_base @ np.array([np.cos(y), np.sin(y), 0])
                 at = centre + side * d * (min(sx, sy) / 2 - 0.004)
-                z = max(low + 0.015, centre[2] if self._lies(p) else high - p.kind.grab)
+                if self.env.kind.one_jaw:                         # the finger that does not move stands 1 cm beside the object
+                    wide = 0.008 if side else min(sx, sy)
+                    at = at + d * max(0.0, JAW / 2 - wide / 2 - 0.01)
+                z = max(low + p.kind.floor - (0.01 if self.env.kind.one_jaw else 0), centre[2] if self._lies(p) else high - p.kind.grab)
                 near = min([np.linalg.norm(o - at[:2]) for o in others], default=1.0)
                 reach = np.linalg.norm(s.to_base(at)[:2])
-                score = 0.4 * abs(y - now) + 3 * max(0, 0.15 - near) + 2 * max(0, reach - 0.6)
+                score = 0.4 * abs(y - now) + 3 * max(0, 0.15 - near) + 2 * max(0, reach - self.long)
                 if best is None or score < best[0]:
                     best = (score, np.array([at[0], at[1], z]), y)
         return best[1], best[2]
@@ -98,7 +110,7 @@ class Expert:
             if not len(free):
                 raise Stuck("no free place next to it")
             r = np.linalg.norm(free - s.spot.base[:2], axis=1)
-            return free[np.argmin(np.abs(r - 0.5))], s.spot.height + 0.008
+            return free[np.argmin(np.abs(r - self.best))], s.spot.height + 0.008
         high, xy, half = s.z_range(t.dest)[1], s.centre(t.dest)[:2], t.dest.size[:2].min() / 2
         there = [s.centre(o)[:2] - xy for o in s.placed if o is not t.target and o is not t.dest]
         there = [v for v in there if np.linalg.norm(v) < half]
@@ -138,7 +150,7 @@ class Expert:
 
     def _above(self, grasp):
         over = grasp.copy()
-        over[2] = max(grasp[2] + 0.10, max(self.env.scene.z_range(p)[1] for p in self.env.scene.placed) + 0.03)
+        over[2] = max(grasp[2] + (0.05 if self.env.kind.on_table else 0.10), max(self.env.scene.z_range(p)[1] for p in self.env.scene.placed) + 0.03)
         return over
 
     def _check_empty(self, p):
@@ -216,7 +228,7 @@ class Expert:
             yield from self._go(s.to_base(np.array([*xy, low])), rot, True, speed=0.5)
             yield from self._wait(False, 5)
         if stage > 2:
-            yield from self._go(s.to_base(np.array([*xy, low + 0.12])), rot, False, speed=0.8)
+            yield from self._go(s.to_base(np.array([*xy, low + self.off])), rot, False, speed=0.8)
             yield from self._wait(False, int(rng.integers(1, 5)))
         yield from self._back(p)
 
@@ -251,7 +263,7 @@ class Expert:
         yield from self._wait(False, 5)
         if rng.random() < 0.5:                                     # it has already left when it notices
             hand = s.spot.base + s.R_base @ self.env.ctrl.pos
-            yield from self._go(s.to_base(hand + 0.12 * UP), rot, False, speed=0.8)
+            yield from self._go(s.to_base(hand + self.off * UP), rot, False, speed=0.8)
             yield from self._wait(False, int(rng.integers(1, 5)))
         yield from self._back(p)
 
@@ -284,6 +296,7 @@ class Expert:
         """The rest of the task, with the object between the fingers and the hand at `grasp`."""
         env, s, t = self.env, self.env.scene, self.env.task
         base = s.to_base
+        rise = min(rise, 0.09) if env.kind.on_table else rise      # a small arm cannot go so high
         if t.skill == "pick":
             up = grasp + rise * UP
             yield from self._go(base(up), rot, True, speed=0.7)
@@ -309,7 +322,7 @@ class Expert:
         self.free = False
         yield from self._go(base(put), rot, True, speed=0.5)
         yield from self._wait(False, 5)
-        yield from self._go(base(put + 0.12 * UP), rot, False, speed=0.8)
+        yield from self._go(base(put + self.off * UP), rot, False, speed=0.8)
         yield from self._wait(False, env.cfg.hold_steps + 5)
 
     # ---- go on where the policy went wrong
@@ -344,7 +357,7 @@ class Expert:
             yield from self._go(s.to_base(put), rot, True, speed=0.6)
         yield from self._wait(False, 5)
         hand = s.spot.base + s.R_base @ c.pos
-        yield from self._go(s.to_base(hand + 0.12 * UP), rot, False, speed=0.8)
+        yield from self._go(s.to_base(hand + self.off * UP), rot, False, speed=0.8)
 
     def rescue(self):
         """Actions from any point of a task the policy has begun, until the task is done."""

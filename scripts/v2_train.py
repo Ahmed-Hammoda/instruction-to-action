@@ -19,7 +19,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ita_policy import SIZES, PolicyConfig  # noqa: E402
 from ita_policy.agent import Agent  # noqa: E402
-from ita_policy.change import change  # noqa: E402
+from ita_policy.change import change, loose_camera  # noqa: E402
 from ita_policy.data import Demos, Order  # noqa: E402
 from ita_policy.held_out import HELD_OUT  # noqa: E402
 from ita_policy.learner import Learner  # noqa: E402
@@ -102,7 +102,8 @@ def main():
     p.add_argument("--turns", type=int, default=1, help="how often examples with a turn of the hand come in every round")
     p.add_argument("--early-turns", type=int, default=None, help="the same for turns far away from the object; 0 leaves them out")
     p.add_argument("--repeat", type=int, nargs="*", default=[], help="one number per --data folder: so often its examples come in every round")
-    p.add_argument("--objects", default="", help="file of v2_objects.py: also ask for the other objects in every picture")
+    p.add_argument("--objects", default="", help="file of v2_objects.py, or saved: also ask for the other objects in every picture")
+    p.add_argument("--loose-camera", action="store_true", help="the place of the fixed camera is given a little wrong, as on a real table")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--gpu-gb", type=float, default=0, help="never use more GPU memory than this (shared machines)")
     a = p.parse_args()
@@ -148,7 +149,7 @@ def main():
     t0, since, dice = time.time(), start, torch.Generator(dev)
     for step, batch in enumerate(batches, start + 1):
         dice.manual_seed(1_000_003 * a.seed + step)                            # the same changes after a stop
-        o, b = agent.prepare(batch, lambda x, K: change(x, K, dice))
+        o, b = agent.prepare(batch, lambda x, K: change(x, K, dice), (lambda pos, rot: loose_camera(pos, rot, dice)) if a.loose_camera else None)
         for x in learners:
             if x.step < step:                                                  # after a stop one can be ahead of the other
                 x.learn(o, b, agent.amp)

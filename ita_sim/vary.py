@@ -41,18 +41,20 @@ def set_camera(scene: Scene, pos, target, fovy=50.0):
     mujoco.mj_forward(m, scene.d)
 
 
-def place_camera(scene: Scene, rng, must_see, count_pixels, tries: int = 80, min_pixels: int = 40) -> bool:
+def place_camera(scene: Scene, rng, must_see, count_pixels, tries: int = 80, min_pixels: int = 40, wide: bool = False, size: float = 1.0) -> bool:
     """Random outside view that really shows every object in must_see. False when there is none.
 
     count_pixels(objects) -> how many pixels of each object the camera sees now.
+    wide: also from the front and from behind the shoulder, lower, higher, nearer and farther away.
+    size: of the arm and its objects; the camera of a small arm stands closer.
     """
     m, d, gid = scene.m, scene.d, np.zeros(1, np.int32)
     points = [np.array([*scene.centre(p)[:2], scene.z_range(p)[1] + 0.02]) for p in must_see]
     middle = np.mean(points, 0) + [0, 0, 0.05]
     checks = 0
     for _ in range(tries):
-        az = scene.spot.yaw + rng.choice([-1, 1]) * np.radians(rng.uniform(30, 150))    # beside the arm
-        el, dist = np.radians(rng.uniform(22, 55)), rng.uniform(0.75, 1.25)
+        az = scene.spot.yaw + rng.choice([-1, 1]) * np.radians(rng.uniform(*((0, 160) if wide else (30, 150))))    # beside the arm
+        el, dist = np.radians(rng.uniform(*((15, 70) if wide else (22, 55)))), rng.uniform(*((0.5 * size, 1.8 * size) if wide else (0.75, 1.25)))
         pos = middle + dist * np.array([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)])
 
         def free(t):

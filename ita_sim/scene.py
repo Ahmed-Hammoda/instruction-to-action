@@ -6,7 +6,8 @@ import mujoco
 import numpy as np
 
 from ita_sim import assets
-from ita_sim.assets import KINDS, ROOM_KG, ROOM_WORDS, UPRIGHT, Item
+from ita_sim.arms import ARMS, robot_spec
+from ita_sim.assets import ALL_KINDS, KINDS, NEW_ROOM_WORDS, ROOM_KG, ROOM_WORDS, UPRIGHT, Item
 from ita_sim.robot import PREFIX
 from ita_sim.rooms import RoomMap, Spot
 
@@ -36,7 +37,7 @@ class Placed:
 
     @property
     def kind(self):
-        return KINDS[self.item.word]
+        return ALL_KINDS[self.item.word]
 
     @property
     def size(self):
@@ -61,7 +62,7 @@ def _resize(spec, s):
 
 
 class Scene:
-    def __init__(self, room_map: RoomMap, spot: Spot, placed: list[Placed], image_size=(240, 320), gone=()):
+    def __init__(self, room_map: RoomMap, spot: Spot, placed: list[Placed], image_size=(240, 320), gone=(), arm: str = "franka"):
         """gone: kinds of objects that are taken out of the room, besides those that are placed."""
         self.room, self.spot, self.placed = room_map.room, spot, placed
         spec = mujoco.MjSpec.from_file(str(assets.room_xml(self.room)))
@@ -73,10 +74,10 @@ class Scene:
         used = {p.word for p in placed} | set(gone)
         for b in list(spec.worldbody.bodies):
             o = info.get(b.name)
-            if o and not o["is_static"] and ROOM_WORDS.get(o["category"]) in used:
+            if o and not o["is_static"] and (ROOM_WORDS.get(o["category"]) or NEW_ROOM_WORDS.get(o["category"])) in used:
                 spec.delete(b)
 
-        robot = mujoco.MjSpec.from_file(str(assets.robot_xml()))
+        robot = robot_spec(arm)
         for b in robot.bodies:
             if b.name != "world":
                 b.gravcomp = 1
@@ -84,7 +85,7 @@ class Scene:
         q = [np.cos(spot.yaw / 2), 0, 0, np.sin(spot.yaw / 2)]
         spec.attach(robot, prefix=PREFIX, frame=spec.worldbody.add_frame(pos=spot.base, quat=q))
         tall = max((z - spot.ground) / 2 - 0.002, 0.01)
-        g = spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[0.07, tall, 0],
+        g = spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[0.045 if ARMS[arm].on_table else 0.07, tall, 0],
                                     pos=[x, y, (z + spot.ground) / 2], rgba=[0.25, 0.25, 0.28, 1])
         g.name = PREFIX + "pedestal"
         spec.worldbody.add_camera(name=SCENE_CAM, pos=[0, 0, 2], fovy=50)
@@ -92,6 +93,8 @@ class Scene:
         for i, p in enumerate(placed):
             o = mujoco.MjSpec.from_file(str(assets.assets_dir() / p.item.path))
             _resize(o, p.item.scale * p.stretch)
+            if not any(j.type == mujoco.mjtJoint.mjJNT_FREE for j in o.joints):
+                o.worldbody.first_body().add_freejoint()            # the alarm clocks are fixed in the library
             for x in o.sites:
                 x.group = 5                                         # helper shapes of the library, not to be seen
             spec.attach(o, prefix=f"obj{i}/", frame=spec.worldbody.add_frame())
@@ -193,8 +196,9 @@ class Scene:
                         return True
         return False
 
-    def robot_hit(self, allowed: set[int], newton: float = 15.0):
-        """Name of something the robot pushes against with more than `newton`, or None."""
+    def robot_hit(self, allowed: set[int], newton: float = 15.0, table: float = 0.0):
+        """Name of something the robot pushes against with more than `newton`, or None.
+        table: another limit for the surface the objects stand on; fingers that take a flat thing press on it a little."""
         f = np.zeros(6)
         for g, h, i in self.contacts():
             if self.is_robot[g] == self.is_robot[h]:
@@ -203,6 +207,7 @@ class Scene:
             if self.root[other] in allowed:
                 continue
             mujoco.mj_contactForce(self.m, self.d, i, f)
-            if f[0] > newton:
+            on_top = table and abs(self.d.contact[i].pos[2] - self.spot.height) < 0.01 and not any(p.body == self.root[other] for p in self.placed)
+            if f[0] > (table if on_top else newton):
                 return self.name(BODY, other) or "world"
         return None

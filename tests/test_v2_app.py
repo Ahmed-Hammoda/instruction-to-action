@@ -85,3 +85,25 @@ def test_the_reason_fits_the_sentence():
 def test_it_says_what_it_cannot_do():
     with pytest.raises(CannotDo, match="can't “open” yet"):
         understand("open the drawer")
+
+
+@pytest.mark.parametrize("why, drives, says", [
+    ("", True, ""),
+    ("the apple is too close to the edge", True, "but I try"),
+    ("there is no apple for me on this table", False, "I can't do this here: there is no apple for me on this table. On this table: egg."),
+])
+def test_an_instruction_never_changes_the_scene(why, drives, says):
+    """It works with what is on the table now, or says why it can't."""
+    from types import SimpleNamespace as Some
+
+    from scripts.v2_app import Robot
+    said, drove = [], []
+    robot = Robot.__new__(Robot)
+    robot.used = False
+    robot.board = Some(say=lambda text, kind: said.append(text), set=lambda **_: None)
+    robot.env = Some(scene=Some(placed=[Some(word="egg", z=0.8), Some(word="cup", z=0.0)], centre=lambda p: (0, 0, p.z), spot=Some(height=0.8)))
+    robot.why_not = lambda words: why
+    robot.drive = lambda *a: drove.append(a)
+    robot.build = robot.build_or_stay = lambda *a: pytest.fail("it made another scene")
+    robot.do_instruction("pick up the apple")
+    assert len(drove) == drives and says in " ".join(said)

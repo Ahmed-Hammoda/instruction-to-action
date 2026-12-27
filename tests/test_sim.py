@@ -5,7 +5,7 @@ import pytest
 mujoco = pytest.importorskip("mujoco")
 pytest.importorskip("scipy")
 
-from ita_sim import EnvConfig, HouseEnv, assets, tasks  # noqa: E402
+from ita_sim import EnvConfig, HouseEnv, SceneError, assets, tasks  # noqa: E402
 from ita_sim.expert import Expert, Stuck  # noqa: E402
 from ita_sim.robot import HOME, Kinematics, rotmat, rotvec  # noqa: E402
 from ita_sim.rooms import VISIBLE  # noqa: E402
@@ -15,6 +15,7 @@ try:
 except FileNotFoundError:
     ROOMS = []
 needs_assets = pytest.mark.skipif(not ROOMS, reason="rooms not downloaded")
+needs_arms = pytest.mark.skipif(not ROOMS or not (assets.assets_dir() / "arms").exists(), reason="other arms not downloaded")
 
 
 def test_room_split_has_no_overlap():
@@ -40,6 +41,20 @@ def test_tasks_make_sense():
             assert assets.KINDS[b].holds == "on"
         text = tasks.command(rng, "place", a, b, rel)
         assert a in text and b in text
+
+
+def test_new_objects_are_really_new():
+    from ita_policy.encoders import take_apart
+    old, new, rng = set(assets.KINDS), set(assets.NEW_KINDS), np.random.default_rng(0)
+    assert not old & new and not set(assets.ROOM_WORDS) & set(assets.NEW_ROOM_WORDS)
+    assert set(assets.NEW_ROOM_WORDS.values()) == new               # the same thing of the room is taken away
+    seen = [tasks.new_words(rng, old) for _ in range(2000)]
+    assert {a for a, _, _ in seen} == new - assets.TOO_THIN and {r for _, _, r in seen} == {"", "on", "in", "next to"}
+    for a, b, rel in seen:
+        assert (b is None) == (rel == "") and (b is None or b in old) and b not in assets.NEW_CLASH.get(a, ())
+        assert rel != "in" or assets.NEW_KINDS[a].small
+        text = tasks.command(rng, "place" if b else "pick", a, b, rel)
+        assert take_apart(text) == (a, rel or "pick up", b or "")    # the policy can read the sentence
 
 
 def test_next_to_counts_only_when_the_right_object_was_moved():
@@ -90,6 +105,15 @@ def test_objects_do_not_cross_splits():
     train = {i.path for i in assets.items(split="train")}
     test = {i.path for i in assets.items(split="test")}
     assert train and test and not train & test
+
+
+@needs_assets
+def test_teacher_lifts_a_new_object():
+    env = HouseEnv(EnvConfig(images=False, max_extra=1))
+    env.reset(5, room=ROOMS[0], words=("phone", None, ""))
+    assert env.task.target.item in assets.new_items("phone")
+    assert not any(p.word in assets.NEW_KINDS for p in env.scene.placed[1:])
+    assert Expert(env).run()["success"]
 
 
 @needs_assets
@@ -410,3 +434,37 @@ def test_a_click_in_the_dashboard_shows_the_name():
     assert robot.named is None                                     # a click beside the picture takes the name away
     # Nothing of this is in the picture of the model. Some graphics cards draw glass a little differently every time.
     assert np.abs(seen.astype(int) - robot.env.render(SCENE_CAM)).max() < 60
+
+
+@needs_arms
+@pytest.mark.parametrize("arm", ["ur5e", "crx5", "iiwa", "xarm7", "so101"])
+def test_other_arms_move_like_the_franka(arm):
+    """Every arm holds its hand straight down at the start, finds its way back to a pose, and has all motors."""
+    from ita_sim.arms import ARMS
+    kin = Kinematics(arm)
+    pos, rot = kin.fk(kin.home)
+    first = ARMS[arm].start or Kinematics().fk(Kinematics().home)[0]
+    assert np.allclose(pos, first, atol=0.003) and -rot[2, kin.out_axis] * kin.out_sign > 0.999
+    lo, hi = kin.limits.T
+    assert (kin.home > lo).all() and (kin.home < hi).all() and len(kin.home) == len(ARMS[arm].joints)
+    goal, turn = pos + [0.03, 0.05, -0.06], kin.top_down(np.arctan2(*rot[[1, 0], kin.close_axis]) + 0.4)
+    q = kin.home
+    for _ in range(40):
+        q = kin.ik(q, goal, turn, 2)
+    p, r = kin.fk(q)
+    assert np.linalg.norm(p - goal) < 0.004 and np.linalg.norm(rotvec(turn @ r.T)) < 0.03
+
+
+@needs_arms
+@pytest.mark.parametrize("arm, seed, room", [("crx5", 730001, 2), ("so101", 730005, 302)])
+def test_teacher_works_with_other_arms(arm, seed, room):
+    env = HouseEnv(EnvConfig(images=False, arm=arm, wide=True))
+    good = 0
+    for k in range(3):
+        try:
+            env.reset(seed + 1000 * k, room=room, tries=8)
+        except SceneError:
+            continue
+        good += Expert(env, rng=np.random.default_rng(k)).run()["success"]
+    env.close()
+    assert good >= 1

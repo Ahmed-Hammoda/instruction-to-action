@@ -10,3 +10,4 @@ pillow
 transformers>=5
 sentencepiece
 pytest
+decord; platform_system != "Darwin"     # only for training straight from the videos (v2_pack.py --videos)
