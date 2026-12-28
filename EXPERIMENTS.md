@@ -2801,6 +2801,9 @@ The trial above would give only about 180 demos per new kind of object as the on
 | 15,000 | 94.4 (96.3) % | 84.6 (86.7) % | 2.9 (2.4) cm | 0.0382 (0.0391) | 96.2 (96.1) % | 95.4 / 99.2 % | 86.2 (86.4) % | 68.1 (71.6) % |
 | 20,000 | 95.5 (96.9) % | 86.3 (88.9) % | 2.7 (2.2) cm | 0.0359 (0.0367) | 96.5 (96.4) % | 93.9 / 99.3 % | 87.6 (85.3) % | 69.2 (72.4) % |
 | 25,000 | 96.0 (97.4) % | 87.8 (90.2) % | 2.5 (2.0) cm | 0.0347 (0.0352) | 96.5 (96.6) % | 94.5 / 99.3 % | 88.2 (86.4) % | 71.9 (74.8) % |
+| 30,000 | 96.4 (97.9) % | 88.6 (91.2) % | 2.4 (1.9) cm | 0.0332 (0.0340) | 96.8 (96.7) % | 94.8 / 99.3 % | 87.1 (87.2) % | 73.1 (75.2) % |
+| 35,000 | 96.6 (98.0) % | 88.9 (91.9) % | 2.3 (1.8) cm | 0.0324 (0.0329) | 96.8 (96.9) % | 95.7 / 99.4 % | 87.6 (87.2) % | 74.0 (76.7) % |
+| 40,000 | 96.6 (97.9) % | 89.8 (92.3) % | 2.2 (1.8) cm | 0.0315 (0.0322) | 96.9 (96.9) % | 95.6 / 99.4 % | 87.7 (88.1) % | 73.5 (77.2) % |
 
 **Found while designing the final test (28 December):** the case "test" (test station) was meant as 60 % full test, 25 % sort by the lamp, 15 % only put in. The 4,037 demos are 1,046 (26 %) full test, 643 (16 %) sort, 2,348 (58 %) only put in. Likely reason: the full test also needs two bins on the table, so more of its scenes do not fit and the next try often draws the easy form. The machine is close to the plan (3,528: load 1,185, unload 640, start 440, put in 428, open 420, close 415), the valve has 1,118 close and 775 open. In the test every form must be asked for by name and reported on its own.
 

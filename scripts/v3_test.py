@@ -381,6 +381,9 @@ def report(folders, teacher="") -> str:
         why = collections.Counter("wrong object" if not r["right"] else "not lifted" if not r["lifted"] else "lifted, not put right" if r["place"] else "lifted, not held" for r in bad)
         out += ["## Single tasks: how far they got", "", *table("Arm", ["Right object", "Lifted", "Right place", "Finished"], [[a, *(share([r for r in single if a in (r["arm"], "all") or a == "all"], k) for k in ("right", "lifted", "there", "success"))] for a in [*arms, "all"]]),
                 f"{len(bad)} failures: " + ", ".join(f"{k} {n}" for k, n in why.most_common()) + ".", "", *by(single, "Objects", "shelf", arms, ("old", "new", "work", "library", "hidden"))]
+        sizes = ("below 30 degrees", "30 degrees or more")
+        turned = [dict(r, size=sizes[r["turn"] >= 30]) for r in single if r.get("turn") is not None]
+        out += ["How far the hand must turn to hold the object:", "", *by(turned, "Turn", "size", arms, sizes)] if turned else []
         kinds = {w: [r for r in single if r["object"] == w] for w in {r["object"] for r in single}}
         worst = sorted((w for w in kinds if len(kinds[w]) >= 10), key=lambda w: np.mean([r["success"] for r in kinds[w]]))[:15]
         if worst:
