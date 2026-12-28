@@ -31,7 +31,7 @@ _env = None
 # version 3: what a demo is about. In half of the normal and new ones the hand turns above the object, not on the way.
 MIX = dict(normal=0.36, new=0.28, lesson=0.25, turn=0.11)
 # The second part (--full): real cases, and single tasks with all kinds of objects, in houses and workplaces.
-FULL = dict(case=0.49, many=0.36, lesson=0.09, turn=0.06)
+FULL = dict(case=0.40, many=0.50, lesson=0.06, turn=0.04)
 MORE = dict(so101=1.1)          # more tries than the other arms, because more of them fail; so all get about as many good demos
 
 

@@ -2741,3 +2741,79 @@ This closes the open points of the section above: cases are now saved and replay
 **Part 1 of the demos is finished:** 39,667 demos, 14.1 GB, 0 with a problem, 60 of 60 exact replays. Houses and household objects only.
 
 **Tests** with the final 547 models: 80 of 80 simulator tests and 36 of 36 model tests pass (server).
+
+### New mix for the last 79,333 demos (27 December 2026)
+
+The trial above would give only about 180 demos per new kind of object as the one to pick, about 30 per kind and arm. In the turning trial of version 2, about 200 demos per kind were too few for models it had not seen. So the mix changes; the total stays the same (120,000).
+
+| | Before | Now |
+| --- | --- | --- |
+| Real cases / single tasks with all objects / lessons | 49 / 36 / 15 % | 40 / 50 / 10 % |
+| New objects as the target in these single tasks | 62 % | 80 % |
+| New object as the target, all demos of the trial | 72 of 400 (18 %) | 138 of 400 (34 %) |
+| Expected demos per new kind, in 79,333 | about 180 | about 355 |
+
+- Among the cases, feeding the belt (4 to 6 %), battery and rack get a little more; kit, button, valve and machine a little less.
+- **Trial of the new mix** (server, 13 workers): 400 demos from 486 seeds (82 %), 0 with a problem, 60 of 60 exact replays, 518 KB and 87 steps per demo, about 5,200 per hour. No hidden kind was a target. 201 of 400 are cases.
+- Tests with this code: 80 of 80 simulator tests and 36 of 36 model tests pass (server).
+- **Started 27 December, 18:10 UTC:** parts 2 and 3, 39,667 demos each, 12 workers.
+- **Part 2 finished 28 December, 01:29 UTC:** 39,667 demos from 46,591 seeds (85 %) in 7.3 hours, 0 worker crashes, 516 KB and 87 steps per demo. File check: 0 with a problem. 60 of 60 exact replays.
+- Part 2 in numbers: 17,441 demos (44 %) are real cases, all 13 are present (toolbox 647 to pack 2,369). Arms 6,252 (xArm7) to 6,857 (UR5e). No hidden kind was a target. 11,910 with a push, 4,451 with a second try.
+- Not saved in part 2: no scene 1,280, goal not reached 1,013, wanted to miss but holds it 935, kept for tests 581, touched surface 458, object slipped 294, no part comes 79, object fell over 65.
+- **Part 3 started 28 December, 02:10 UTC.**
+- **Part 3 finished 28 December, about 09:26 UTC, checked at 10:06 UTC:** 39,667 demos from 46,462 seeds (85 %), 0 worker crashes. File check: 0 with a problem. 60 of 60 exact replays.
+
+**All demos of version 3 are made: 120,001** (1,000 + 39,667 + 79,334), 9.77 million steps, 53 GB.
+
+| 120,000 demos | Share |
+| --- | --- |
+| Houses / workplaces / belt lines | 59,758 (50 %) / 49,824 (42 %) / 10,418 (9 %) |
+| Single tasks / real cases / lessons | 64,603 (54 %) / 34,991 (29 %) / 20,407 (17 %) |
+| Target: household objects of version 2 / more household | 37,093 (31 %) / 14,132 (12 %) |
+| Target: workplace objects / new library objects | 34,069 (28 %) / 29,632 (25 %) |
+| Target: equipment (valve, button panel, toolbox, machine) | 5,075 (4 %) |
+
+- New library objects: all 77 training kinds are present, 385 demos per kind on average, fewest milk carton 237, lantern 248, wheel 253. Weakest of all: screwdriver 184, beaker 223. Hidden kinds: 0.
+- Arms in parts 2 and 3: 12,742 (xArm7) to 13,498 (UR5e).
+- **Search for sudden jumps in all 120,001 demos** (joints, hand, target, no infinite numbers): 2 demos are really broken. 20131446 (UR5e, feed): the simulation became unstable and the arm jumped 1.36 m in one step. 30135874 (SO-101, pack): a part flew 9 m away. Both passed the success check and the file check, because these do not look at speed. They have to be left out of the training.
+- In 8 single tasks (and 1 swap lesson) the object moved 16 to 27 cm in one step when the hand let go or lost it. In cases with several parts the target changes to the next part, so its jumps are by design.
+- 277 lines about an unstable simulation (QACC) in the logs of parts 2 and 3; of the saved demos only 20131446 shows a jump of the arm.
+- **Length of the training:** 100,000 steps of 256 examples are only 2.6 passes over this data; the first training of version 2 had 6.2 passes (40,000 steps, 1.65 million examples). 200,000 steps are 5.2 passes, about 44 hours at 1.25 steps per second without the checks. Open, the user decides.
+
+### The one training of version 3 (28 December 2026)
+
+- **Check demos in workplaces** (`demos/check_work`): 400 demos of the validation rooms with the same mix (265 workplaces, 56 belt lines, 79 houses), 0 with a problem, 20 of 20 exact replays. The first try gave 0 of 20, because `--check` was called without `--split val` and so rebuilt the wrong rooms.
+- **Data:** the numbers of all parts with `v2_pack.py --videos --leave-out --skip 20131446 30135874` (new option `--skip`), 2.9 GB. 512 demos of parts 1 to 3 are dropped because they let go of a good grasp. To train: 117,082 demos, 10,143,780 examples with the repeats (turns 5 times, early turns 3 times). To check: 2,400 demos of training rooms, 997 of new rooms.
+- **Sentences:** all 85,010 normal commands are taken apart into the right object and place. For the cases the model always gets the whole sentence.
+- **Disk:** `v2/packed_second/pictures.bin` (10 GB, an unpacked copy) deleted after a check that all 4,989 demos still have both videos.
+- **Short test** (300 steps, then thrown away): training, check (about 1.5 minutes), saving and going on after a stop work.
+- **Reading the commands:** every new command was read in up to three pieces, "the apple" again for every sentence with it. Now every text is read once: identical for 900 of 900 commands, 10.2 s before, 1.0 s now. The graphics card was 17 % busy at the start of the short test and is 81 to 100 % busy now.
+- **Started 28 December, 11:13 UTC:** `v3/v3_train.sh`, 104.8 M parameters, from zero, `mixture+memory+close+turn+finish+apart+belt`, 200,000 steps of 256 (5.0 rounds), learning rate 2e-4, a check every 5,000 steps, a version kept every 25,000.
+- **Speed:** 1,000 steps in 829 seconds (1.21 steps per second), so about 46 hours for 200,000 steps and one more hour for the checks: end expected on 30 December, about 10:30 UTC.
+- Model tests with the new reading: 35 of 36 passed at first. The last one builds the reader by hand without the new memory; the test is updated and now also proves that every text is read only once.
+
+**Checks during the training** (recorded demos, not the success rate in the simulator; new rooms, training rooms in brackets):
+
+| Step | Object found (6 cm) | Asked other object | Distance | Action error | Gripper right | Finished seen / quiet | Turns the right way | Angle right |
+|---|---|---|---|---|---|---|---|---|
+| 5,000 | 90.0 (91.0) % | 70.3 (71.7) % | 4.3 (4.0) cm | 0.0503 (0.0511) | 93.9 (94.5) % | 89.8 / 99.0 % | 78.3 (78.3) % | 55.1 (58.4) % |
+| 10,000 | 93.1 (95.1) % | 80.6 (83.7) % | 3.3 (2.9) cm | 0.0424 (0.0429) | 95.6 (95.5) % | 93.0 / 99.1 % | 84.0 (84.9) % | 64.2 (66.9) % |
+| 15,000 | 94.4 (96.3) % | 84.6 (86.7) % | 2.9 (2.4) cm | 0.0382 (0.0391) | 96.2 (96.1) % | 95.4 / 99.2 % | 86.2 (86.4) % | 68.1 (71.6) % |
+| 20,000 | 95.5 (96.9) % | 86.3 (88.9) % | 2.7 (2.2) cm | 0.0359 (0.0367) | 96.5 (96.4) % | 93.9 / 99.3 % | 87.6 (85.3) % | 69.2 (72.4) % |
+| 25,000 | 96.0 (97.4) % | 87.8 (90.2) % | 2.5 (2.0) cm | 0.0347 (0.0352) | 96.5 (96.6) % | 94.5 / 99.3 % | 88.2 (86.4) % | 71.9 (74.8) % |
+
+**Found while designing the final test (28 December):** the case "test" (test station) was meant as 60 % full test, 25 % sort by the lamp, 15 % only put in. The 4,037 demos are 1,046 (26 %) full test, 643 (16 %) sort, 2,348 (58 %) only put in. Likely reason: the full test also needs two bins on the table, so more of its scenes do not fit and the next try often draws the easy form. The machine is close to the plan (3,528: load 1,185, unload 640, start 440, put in 428, open 420, close 415), the valve has 1,118 close and 775 open. In the test every form must be asked for by name and reported on its own.
+
+### The test of version 3 (written 28 December 2026, not run with the new model yet)
+
+`ita_sim/exam.py` (questions and scenes), `scripts/v3_test.py` (runs them, continues after a stop, writes the report), `ita_sim/trained_v3.json` (which arm was trained on which task, from `scripts/v3_trained.py`), `tests/test_exam.py`.
+
+- **8,594 questions:** 1,470 per arm, 1,244 for the SO-101. Basics in new rooms 240, in training rooms 120, new combinations 120, hidden kinds 120, open / close / press 160, whole jobs 270, jobs in new words 80, one scene with four sentences 160, hard scenes 120, says itself when done 80. The 1,600 tasks of version 2 come on top with `scripts/v2_eval.py`.
+- **Order:** a small test (`--share 0.12`, about 1,000 questions, check rooms) chooses the version. The final test (`--split test`) runs once.
+- **New wordings:** none is among the 16,424 different sentences of the demos.
+- **Gap in the training data:** single tasks with "in" only know the bowl (37 combinations), "on" only the plate and the tray (246). All arms learned nearly all of them, so new combinations are mostly "next to". Other places (basket, box, shelf) are missing in single tasks.
+- **Trial with the version 2 model** (28 questions, laptop): runs to the end, also after a simulator was killed on purpose. 3 solved, all with the Franka and objects it knows.
+- **Trial with the teacher** (it knows the exact positions; check rooms): 554 of 590 = 93.9 %. Franka 97, UR5e 98, CRX-5iA 96, iiwa 95, xArm7 94, SO-101 80 %. 4 more questions had no possible scene, all SO-101. Few different scenes per part, so only a rough look.
+- **Closer look:** SO-101 on open / close / press 23 of 36 (valve 14 of 24, mostly "the lever does not turn"). Franka on the hidden kinds 47 of 60 = 78 % (banana, cheese and wrench 3 of 6 each).
+- **So the report gives two scores:** all questions (the main one), and only those that the teacher could do (`--possible`). For that the teacher has to do the whole test too.
+- Tests: 92 of 92 simulator and exam tests pass. The second score was added after that; only its own test was run again (passes).

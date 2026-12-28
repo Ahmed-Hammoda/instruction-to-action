@@ -32,6 +32,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--demos", required=True, nargs="+", help="one or more folders")
     p.add_argument("--leave-out", action="store_true", help="skip the combinations of ita_policy/held_out.json (saves disk)")
+    p.add_argument("--skip", type=int, nargs="*", default=[], help="seeds of broken demos that must not be used")
     p.add_argument("--out", required=True)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--quality", type=int, default=92, help="of the pictures (JPEG); 85 needs about a third less disk")
@@ -43,7 +44,7 @@ if __name__ == "__main__":
         root = Path(d).expanduser()
         rows = [json.loads(x) for x in (root / "seeds.jsonl").read_text().splitlines() if x]
         todo += [folder(root, r["seed"]) for r in sorted(rows, key=lambda r: r["seed"])
-                 if r["saved"] and not (a.leave_out and is_held_out(*r["words"]))]
+                 if r["saved"] and r["seed"] not in a.skip and not (a.leave_out and is_held_out(*r["words"]))]
     todo = todo[:a.limit or None]
     with mp.get_context("spawn").Pool(a.workers) as pool:
         bad = pool.map(lets_go_of_a_good_grasp, todo, chunksize=50)

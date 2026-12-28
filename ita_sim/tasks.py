@@ -98,7 +98,7 @@ def new_words(rng, available: set[str]) -> tuple[str, str | None, str]:
     return a, str(rng.choice([b for b in sorted(available) if b not in clash and relation in ("next to", KINDS[b].holds)])), relation
 
 
-SHELF = dict(library=0.62, work=0.18, new=0.12, old=0.08)       # from where the wanted object of many_words comes
+SHELF = dict(library=0.80, work=0.10, new=0.06, old=0.04)       # from where the wanted object of many_words comes
 
 
 def many_words(rng, left_out=()) -> tuple[str, str | None, str]:

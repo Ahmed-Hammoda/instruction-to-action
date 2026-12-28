@@ -254,10 +254,10 @@ def test_object_and_place_are_read_apart(tmp_path):
             assert take_apart(r["instruction"]) == (r["object"], r["task"], r["place"])
 
     r = Reader.__new__(Reader)                                         # without the big text model
-    r.device, r.known, read = "cpu", {}, []
+    r.device, r.known, r.parts, read = "cpu", {}, {}, []
     r._read = lambda text: read.append(text) or torch.full((len(text.split()) + 1, TEXT_WIDTH), float(len(text)))
     words, keep = r(["put the egg next to the apple", "lift the apple"], apart=True)
-    assert set(read) == {"the egg", "next to", "the apple", "pick up"} and words.shape == (2, 9, TEXT_WIDTH + 3)
+    assert sorted(read) == ["next to", "pick up", "the apple", "the egg"] and words.shape == (2, 9, TEXT_WIDTH + 3)
     assert keep.sum(1).tolist() == [9, 6] and words[0, :, TEXT_WIDTH:].argmax(1).tolist() == [0] * 3 + [1] * 3 + [2] * 3
     assert r(["lift the apple"])[0].shape == (1, 4, TEXT_WIDTH)          # the whole sentence is still another thing
 

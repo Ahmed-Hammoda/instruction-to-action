@@ -38,10 +38,8 @@ def nearest(env):
 
 def turn_needed(env):
     """Degrees the hand must turn to hold the object across its narrow side, and if the object is long."""
-    from ita_sim.expert import Expert
-    p, c = env.task.target, env.ctrl.rot[:, env.kin.close_axis]
-    turn = np.degrees(abs(Expert(env)._grasp(p)[1] - np.arctan2(c[1], c[0])))
-    return round(float(turn)), bool(max(p.size[:2]) > 1.15 * min(p.size[:2]))
+    from ita_sim import exam
+    return exam.turn_needed(env)
 
 
 def hand_yaw(env, start):

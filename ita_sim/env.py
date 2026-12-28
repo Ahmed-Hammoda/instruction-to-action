@@ -166,8 +166,9 @@ class HouseEnv:
         return None
 
     # ------------------------------------------------------------ real cases
-    def reset_case(self, seed: int, name: str = "", room: int | None = None, tries: int = 25) -> dict:
-        """A scene of cases.py: a moving line, an assembly, a repair, ... name: "" takes any that this arm can do."""
+    def reset_case(self, seed: int, name: str = "", room: int | None = None, tries: int = 25, form: str = "") -> dict:
+        """A scene of cases.py: a moving line, an assembly, a repair, ... name: "" takes any that this arm can do.
+        form: only this form of it, for the valve, the machine and the tester (Case.form)."""
         rng = np.random.default_rng([seed, 11])
         self.rejected = []
         mine = cases.can(self.cfg.arm)
@@ -175,14 +176,14 @@ class HouseEnv:
         name = name or str(rng.choice(mine, p=share / share.sum()))
         pool = [room] if room else cases.rooms(name, bool(self.kind.on_table), self.cfg.split)
         for _ in range(tries):
-            why = self._try_case(rng, int(rng.choice(pool)), name)
+            why = self._try_case(rng, int(rng.choice(pool)), name, form)
             if why is None:
                 self.steps, self.held, self.hits, self.path = 0, 0, [], []
                 return self.observe()
             self.rejected.append(why)
         raise SceneError(f"seed {seed}, case {name}: no valid scene, reasons {self.rejected}")
 
-    def _try_case(self, rng, room, name):
+    def _try_case(self, rng, room, name, form=""):
         if room not in self._maps:
             self._maps[room] = RoomMap(room)
         m, kind = self._maps[room], self.kind
@@ -193,6 +194,7 @@ class HouseEnv:
             wish = str(rng.choice(bases.BASES))
         else:
             wish = places.BASE[room // 100]
+        case.form = form
         base = "stand"
         for _ in range(6):
             spot = spot if case.line else m.sample_spot(rng, near_far=(kind.near, kind.far), on_table=kind.on_table, space=kind.space, wide=self.cfg.wide)
@@ -214,14 +216,19 @@ class HouseEnv:
             return "out of reach"
         return "already done" if case.done(self.scene) else None
 
+    def models(self, w: str, lift: bool = False) -> list:
+        """The models of this kind that this arm can get. lift: only those it can pick up. Hidden kinds are never trained, so all of theirs are new."""
+        split = self.object_split
+        pool = assets.lib_items(w, None if w in assets.HIDDEN else split) if w in assets.LIB_KINDS else assets.work_items(w, split) if w in assets.WORK_KINDS else \
+            assets.new_items(w, split if self.cfg.wide else None) if w in assets.NEW_KINDS else assets.items(w, split)
+        return [i for i in pool if (not lift or i.graspable) and i.size[2] * self.kind.shrink <= self.kind.tall]
+
     def _lay_out(self, rng, spot, words, needed, relation, lift, lying=()):
         """Random places for the objects on the free surface. Extras are left out when they do not fit.
         lift: objects that will be picked up."""
         placed = []
         for k, w in enumerate(words):
-            pool = assets.lib_items(w, self.object_split) if w in assets.LIB_KINDS else assets.work_items(w, self.object_split) if w in assets.WORK_KINDS else \
-                assets.new_items(w, self.object_split if self.cfg.wide else None) if w in assets.NEW_KINDS else assets.items(w, self.object_split)
-            pool = [i for i in pool if (w not in lift or i.graspable) and i.size[2] * self.kind.shrink <= self.kind.tall]
+            pool = self.models(w, w in lift)
             if not pool:
                 if k < needed:
                     return None                                       # every model of it is too tall for this arm

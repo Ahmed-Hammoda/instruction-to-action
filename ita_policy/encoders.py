@@ -82,7 +82,7 @@ class Reader:
         from transformers import AutoTokenizer, SiglipTextModel
         self.tok, self.device = AutoTokenizer.from_pretrained(TEXT), device
         self.net = SiglipTextModel.from_pretrained(TEXT).eval().requires_grad_(False).to(device)
-        self.known = {}
+        self.known, self.parts = {}, {}                                          # whole commands, and the texts they are made of
 
     @torch.no_grad()
     def _read(self, text):
@@ -93,7 +93,11 @@ class Reader:
 
     def _apart(self, command):
         a, do, b = take_apart(command)
-        rows = [(i, self._read(t)) for i, t in enumerate((f"the {a}", do, f"the {b}" if b else "")) if t]
+        texts = f"the {a}", do, f"the {b}" if b else ""
+        for t in texts:
+            if t and t not in self.parts:
+                self.parts[t] = self._read(t)
+        rows = [(i, self.parts[t]) for i, t in enumerate(texts) if t]
         return torch.cat([torch.cat([r, nn.functional.one_hot(torch.full((len(r),), i), 3).to(r)], 1) for i, r in rows])
 
     def __call__(self, texts, apart: bool = False):

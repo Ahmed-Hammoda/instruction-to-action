@@ -41,6 +41,7 @@ class Case:
     name, line, limit = "", False, 450             # limit: most steps of 66 ms
     kinds = ()                                     # kinds of places with a table for it
     skill, relation = "case", ""
+    form = ""                                      # which form of the case is wanted (tests); "" takes one by chance
     way = 0                                        # so that a case can be asked like a teacher, see _best_yaw
 
     def __init__(self, env, rng):
@@ -657,6 +658,7 @@ class Valve(Case):
     def build(self, spot, place):
         self.dest = self.target = self.stand_on(spot, "pipe valve", 0.15, far=min(self.env.kind.far, 0.60))
         self.shut = bool(self.rng.random() < 0.6)
+        self.shut = self.form == "close" if self.form else self.shut
         self.must_see = [self.dest]
         self.say(*(("close the valve", "turn off the valve", "shut the valve", "turn the valve off", "close the pipe valve") if self.shut else
                    ("open the valve", "turn on the valve", "turn the valve on", "open the pipe valve", "open up the valve")))
@@ -846,6 +848,7 @@ class Machine(Nest):
 
     def build(self, spot, place):
         self.env_height, self.mode = spot.height, str(self.rng.choice(list(self.WAYS), p=list(self.WAYS.values())))
+        self.mode = self.form or self.mode
         self.dest = self.stand_on(spot, "machine", 0.205, far=0.60)
         a = str(self.rng.choice(PARTS))
         self.part = self.tray = None
@@ -964,6 +967,7 @@ class Test(Nest):
 
     def build(self, spot, place):
         self.env_height, self.mode = spot.height, str(self.rng.choice(["test", "put", "sort"], p=[0.6, 0.15, 0.25]))
+        self.mode = self.form or self.mode
         self.good, a = bool(self.rng.random() < 0.5), str(self.rng.choice(PARTS))
         self.dest = self.stand_on(spot, "tester", 0.145)
         self.bins = {}
@@ -1248,7 +1252,7 @@ class Feed(Line):
 
 
 CASES = {c.name: c for c in (Pack, Sort, Fit, Battery, Valve, Button, Toolbox, Machine, Test, Kit, Rack, Stack, Feed)}
-SHARE = dict(pack=0.13, sort=0.10, fit=0.07, battery=0.07, valve=0.06, button=0.05, toolbox=0.05, machine=0.13, test=0.10, kit=0.09, rack=0.06, stack=0.05, feed=0.04)
+SHARE = dict(pack=0.13, sort=0.10, fit=0.07, battery=0.08, valve=0.05, button=0.04, toolbox=0.05, machine=0.12, test=0.10, kit=0.08, rack=0.07, stack=0.05, feed=0.06)
 NOT_FOR = {"so101": ("toolbox", "battery", "machine", "rack", "feed")}     # this arm is too small for some and not exact enough for others
 
 
