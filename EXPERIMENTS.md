@@ -2804,6 +2804,27 @@ The trial above would give only about 180 demos per new kind of object as the on
 | 30,000 | 96.4 (97.9) % | 88.6 (91.2) % | 2.4 (1.9) cm | 0.0332 (0.0340) | 96.8 (96.7) % | 94.8 / 99.3 % | 87.1 (87.2) % | 73.1 (75.2) % |
 | 35,000 | 96.6 (98.0) % | 88.9 (91.9) % | 2.3 (1.8) cm | 0.0324 (0.0329) | 96.8 (96.9) % | 95.7 / 99.4 % | 87.6 (87.2) % | 74.0 (76.7) % |
 | 40,000 | 96.6 (97.9) % | 89.8 (92.3) % | 2.2 (1.8) cm | 0.0315 (0.0322) | 96.9 (96.9) % | 95.6 / 99.4 % | 87.7 (88.1) % | 73.5 (77.2) % |
+| 45,000 | 97.0 (98.2) % | 90.3 (92.2) % | 2.1 (1.7) cm | 0.0310 (0.0314) | 96.9 (96.9) % | 95.7 / 99.3 % | 87.7 (88.8) % | 74.4 (76.8) % |
+| 50,000 | 97.1 (98.2) % | 90.7 (92.8) % | 2.1 (1.7) cm | 0.0303 (0.0310) | 97.1 (97.0) % | 95.7 / 99.3 % | 88.8 (88.0) % | 76.1 (77.7) % |
+| 55,000 | 97.2 (98.4) % | 91.1 (93.1) % | 2.0 (1.6) cm | 0.0297 (0.0303) | 97.2 (97.1) % | 95.7 / 99.3 % | 88.1 (88.3) % | 75.5 (78.6) % |
+| 60,000 | 97.2 (98.5) % | 90.9 (93.5) % | 2.0 (1.6) cm | 0.0294 (0.0298) | 97.2 (97.2) % | 94.8 / 99.3 % | 88.3 (87.9) % | 75.2 (78.2) % |
+| 65,000 | 97.0 (98.6) % | 91.1 (93.5) % | 2.0 (1.6) cm | 0.0290 (0.0293) | 97.1 (97.2) % | 95.7 / 99.4 % | 88.8 (87.7) % | 75.0 (78.2) % |
+| 70,000 | 97.1 (98.6) % | 91.2 (93.7) % | 2.0 (1.5) cm | 0.0286 (0.0288) | 97.1 (97.3) % | 94.8 / 99.4 % | 88.3 (88.7) % | 74.4 (78.4) % |
+| 75,000 | 97.2 (98.6) % | 91.9 (93.9) % | 2.0 (1.5) cm | 0.0284 (0.0284) | 97.1 (97.4) % | 95.7 / 99.4 % | 89.2 (88.5) % | 76.4 (79.1) % |
+| 80,000 | 97.1 (98.7) % | 91.6 (94.3) % | 2.0 (1.5) cm | 0.0279 (0.0285) | 97.2 (97.3) % | 95.7 / 99.4 % | 88.0 (88.5) % | 74.2 (78.4) % |
+| 85,000 | 96.9 (98.9) % | 91.8 (94.1) % | 2.0 (1.5) cm | 0.0278 (0.0283) | 97.3 (97.4) % | 95.7 / 99.5 % | 88.4 (88.1) % | 75.0 (77.6) % |
+| 90,000 | 97.2 (98.9) % | 91.7 (94.4) % | 1.9 (1.5) cm | 0.0275 (0.0276) | 97.3 (97.4) % | 95.3 / 99.4 % | 88.4 (88.7) % | 75.8 (78.2) % |
+| 95,000 | 97.0 (99.0) % | 91.9 (94.7) % | 1.9 (1.4) cm | 0.0270 (0.0276) | 97.3 (97.4) % | 95.3 / 99.4 % | 88.3 (89.0) % | 75.2 (77.7) % |
+| 100,000 | 97.2 (99.0) % | 92.3 (94.7) % | 1.9 (1.4) cm | 0.0267 (0.0273) | 97.4 (97.5) % | 95.3 / 99.5 % | 88.4 (88.5) % | 74.9 (77.5) % |
+| 105,000 | 97.1 (98.9) % | 92.3 (94.7) % | 1.9 (1.4) cm | 0.0267 (0.0272) | 97.4 (97.5) % | 95.3 / 99.5 % | 88.1 (87.6) % | 75.1 (78.1) % |
+| 110,000 | 97.0 (99.0) % | 92.5 (94.8) % | 1.9 (1.4) cm | 0.0261 (0.0269) | 97.5 (97.5) % | 95.3 / 99.4 % | 87.6 (88.9) % | 75.4 (77.7) % |
+| 115,000 | 97.4 (99.1) % | 92.5 (95.2) % | 1.9 (1.4) cm | 0.0264 (0.0270) | 97.4 (97.5) % | 95.6 / 99.5 % | 87.2 (89.1) % | 73.6 (78.1) % |
+
+**Watch point at step 65,000: the turning angle (29 December).** Its error on the training demos still falls (0.0414 at step 40,000, 0.0362 at 50,000, 0.0298 at 65,000), but on the check demos it stands still:
+new rooms 0.0410, 0.0421, 0.0435; training rooms 0.0427, 0.0435, 0.0423. Angle right in new rooms 76.1, 75.5, 75.2, 75.0 % (50,000 to 65,000). So this part may begin to learn its demos by heart. The whole error in new rooms
+still falls (0.1238, 0.1197, 0.1164), and the learning rate is still high, so the training goes on. The small test compares the saved versions (every 25,000 steps) also by big and small turns.
+At step 95,000 the picture is the same: training demos 0.0196, new rooms 0.0455, training rooms 0.0457, angle right 75.2 %; the whole error in new rooms 0.1115, lowest at 90,000 (0.1114).
+Since about 01:30 UTC another user shares the GPU: 1.2 steps per second became 0.87.
 
 **Found while designing the final test (28 December):** the case "test" (test station) was meant as 60 % full test, 25 % sort by the lamp, 15 % only put in. The 4,037 demos are 1,046 (26 %) full test, 643 (16 %) sort, 2,348 (58 %) only put in. Likely reason: the full test also needs two bins on the table, so more of its scenes do not fit and the next try often draws the easy form. The machine is close to the plan (3,528: load 1,185, unload 640, start 440, put in 428, open 420, close 415), the valve has 1,118 close and 775 open. In the test every form must be asked for by name and reported on its own.
 
@@ -2820,3 +2841,31 @@ The trial above would give only about 180 demos per new kind of object as the on
 - **Closer look:** SO-101 on open / close / press 23 of 36 (valve 14 of 24, mostly "the lever does not turn"). Franka on the hidden kinds 47 of 60 = 78 % (banana, cheese and wrench 3 of 6 each).
 - **So the report gives two scores:** all questions (the main one), and only those that the teacher could do (`--possible`). For that the teacher has to do the whole test too.
 - Tests: 92 of 92 simulator and exam tests pass. The second score was added after that; only its own test was run again (passes).
+
+### First driving test of the 100M model, step 110,000 (29 December 2026)
+
+Early test while the training still runs, asked by the user to find problems now. `scripts/v3_test.py --share 0.12`, **check rooms** (the final rooms stay unused), 1,018 questions, one try, no helper, 35 minutes with 6 simulators beside the training.
+
+| Part | Solved | 95 % range |
+|---|---|---|
+| All | 752/1018 = 73.9 % | 71.1 to 76.5 |
+| Basics, new rooms | 152/168 = 90.5 % | 85.1 to 94.1 |
+| Basics, training rooms | 85/96 = 88.5 % | 80.6 to 93.5 |
+| New combinations | 78/84 = 92.9 % | 85.3 to 96.7 |
+| New objects | 42/60 = 70.0 % | 57.5 to 80.1 |
+| Open, close, press | 77/104 = 74.0 % | 64.9 to 81.5 |
+| Whole jobs | 83/177 = 46.9 % | 39.7 to 54.2 |
+| Jobs in new words | 51/110 = 46.4 % | 37.3 to 55.6 |
+| One scene, four sentences | 85/96 = 88.5 % | 80.6 to 93.5 |
+| Hard scenes | 62/70 = 88.6 % | 79.0 to 94.1 |
+| Says itself when done | 37/53 = 69.8 % | 56.5 to 80.5 |
+
+- **Arms:** CRX-5iA 83.0 %, Franka 74.4, iiwa 73.3, xArm7 73.3, UR5e 69.3, SO-101 68.8.
+- **Targets:** trained tasks, moves and jobs 72.8 % (target 85 %); never trained 78.4 % (target 70 %).
+- **The single tasks are good (520/598 = 87 %), the jobs are not.** Weakest: fill the rack 0/15, feed the belt 2/15, make a kit 5/18, test a part 3/10, battery 5/15, pin 6/18, press a button 7/18, stack 8/18. Good: pack 16/18, unload the machine 9/10, open or close the machine 28/30, toolbox 15/15.
+- **What they share:** the right part is found and lifted, but it does not get into a narrow place (rack, pin, battery slot, tester) or the finger misses the button, and then the arm stays there until the time is over. Not checked in videos yet.
+- **The turning angle is no problem when the robot drives:** below 30 degrees 335/385 = 87 %, more 185/213 = 87 %, although the angle number of the training checks stands still at 75 %.
+- **Bug found:** the test stopped when a numpy number was in an answer. Fixed in `scripts/v3_test.py`.
+- **The teacher on the same questions:** 949/1018 = 93.2 % (whole jobs 175/177 = 99 %, basics in new rooms 152/168 = 90 %, SO-101 106/138 = 77 %). In the basics and in new combinations (78/84, teacher 76/84) the model is as good as its teacher. The jobs are possible, so the gap there (47 to 99 %) is the model's.
+- Only on what the teacher could do: all 712/949 = 75 %, trained 376/509 = 74 %, never trained 72/91 = 79 %.
+- The big test (8,594 questions) was not started: the user wanted it only after a good small test.

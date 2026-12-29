@@ -448,7 +448,7 @@ def main():
 
         def write(row):
             nonlocal n, good
-            file.write(json.dumps(row) + "\n")
+            file.write(json.dumps(row, default=lambda x: x.item()) + "\n")            # item: numbers of numpy
             file.flush()
             n, good = n + 1, good + bool(row.get("success"))
             if n % 20 == 0 or n == total:
