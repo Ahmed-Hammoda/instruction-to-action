@@ -2819,6 +2819,22 @@ The trial above would give only about 180 demos per new kind of object as the on
 | 105,000 | 97.1 (98.9) % | 92.3 (94.7) % | 1.9 (1.4) cm | 0.0267 (0.0272) | 97.4 (97.5) % | 95.3 / 99.5 % | 88.1 (87.6) % | 75.1 (78.1) % |
 | 110,000 | 97.0 (99.0) % | 92.5 (94.8) % | 1.9 (1.4) cm | 0.0261 (0.0269) | 97.5 (97.5) % | 95.3 / 99.4 % | 87.6 (88.9) % | 75.4 (77.7) % |
 | 115,000 | 97.4 (99.1) % | 92.5 (95.2) % | 1.9 (1.4) cm | 0.0264 (0.0270) | 97.4 (97.5) % | 95.6 / 99.5 % | 87.2 (89.1) % | 73.6 (78.1) % |
+| 120,000 | 97.5 (99.0) % | 92.6 (95.3) % | 1.8 (1.4) cm | 0.0261 (0.0267) | 97.5 (97.6) % | 94.7 / 99.5 % | 86.9 (88.9) % | 75.2 (77.5) % |
+| 125,000 | 97.1 (99.0) % | 92.4 (95.6) % | 1.8 (1.3) cm | 0.0257 (0.0265) | 97.5 (97.6) % | 95.0 / 99.5 % | 87.8 (89.1) % | 74.5 (77.6) % |
+| 130,000 | 97.1 (99.0) % | 92.6 (95.5) % | 1.8 (1.3) cm | 0.0256 (0.0265) | 97.4 (97.7) % | 95.0 / 99.5 % | 87.6 (89.5) % | 74.0 (78.1) % |
+| 135,000 | 97.1 (99.1) % | 92.7 (95.7) % | 1.8 (1.3) cm | 0.0256 (0.0260) | 97.5 (97.7) % | 95.0 / 99.5 % | 87.3 (88.9) % | 73.7 (77.9) % |
+| 140,000 | 97.0 (99.2) % | 92.8 (95.7) % | 1.8 (1.3) cm | 0.0252 (0.0257) | 97.5 (97.7) % | 95.7 / 99.5 % | 88.1 (89.3) % | 74.1 (78.4) % |
+| 145,000 | 97.3 (99.1) % | 92.7 (95.8) % | 1.8 (1.3) cm | 0.0252 (0.0253) | 97.5 (97.8) % | 95.4 / 99.5 % | 87.5 (88.8) % | 73.6 (78.1) % |
+| 150,000 | 97.4 (99.0) % | 92.8 (95.5) % | 1.8 (1.3) cm | 0.0251 (0.0257) | 97.5 (97.7) % | 96.3 / 99.5 % | 87.3 (88.1) % | 74.8 (77.0) % |
+| 155,000 | 97.2 (99.1) % | 92.7 (95.7) % | 1.8 (1.3) cm | 0.0251 (0.0257) | 97.6 (97.7) % | 96.0 / 99.5 % | 87.0 (88.4) % | 73.7 (76.7) % |
+| 160,000 | 97.4 (99.1) % | 92.9 (95.7) % | 1.7 (1.3) cm | 0.0250 (0.0255) | 97.6 (97.8) % | 94.0 / 99.5 % | 86.5 (88.8) % | 73.1 (77.1) % |
+| 165,000 | 97.4 (99.1) % | 92.9 (95.9) % | 1.8 (1.3) cm | 0.0250 (0.0254) | 97.5 (97.8) % | 94.3 / 99.5 % | 86.7 (88.6) % | 73.6 (78.0) % |
+| 170,000 | 97.4 (99.1) % | 93.0 (95.8) % | 1.8 (1.3) cm | 0.0247 (0.0253) | 97.5 (97.9) % | 94.3 / 99.6 % | 87.2 (88.3) % | 73.1 (77.3) % |
+| 175,000 | 97.3 (99.1) % | 92.9 (96.1) % | 1.8 (1.3) cm | 0.0248 (0.0254) | 97.6 (97.8) % | 94.0 / 99.6 % | 86.9 (87.8) % | 73.3 (77.2) % |
+| 180,000 | 97.3 (99.1) % | 93.1 (96.0) % | 1.8 (1.2) cm | 0.0246 (0.0255) | 97.6 (97.8) % | 94.5 / 99.6 % | 87.4 (88.8) % | 73.5 (77.0) % |
+| 185,000 | 97.4 (99.0) % | 93.1 (96.0) % | 1.8 (1.2) cm | 0.0245 (0.0253) | 97.6 (97.9) % | 94.7 / 99.6 % | 87.2 (88.3) % | 73.1 (77.4) % |
+| 190,000 | 97.5 (99.1) % | 93.3 (96.1) % | 1.8 (1.2) cm | 0.0245 (0.0253) | 97.6 (97.8) % | 94.7 / 99.6 % | 87.1 (88.6) % | 73.1 (77.7) % |
+| 195,000 | 97.4 (99.1) % | 93.3 (96.0) % | 1.8 (1.2) cm | 0.0245 (0.0254) | 97.6 (97.8) % | 94.7 / 99.5 % | 86.7 (88.4) % | 72.9 (77.4) % |
 
 **Watch point at step 65,000: the turning angle (29 December).** Its error on the training demos still falls (0.0414 at step 40,000, 0.0362 at 50,000, 0.0298 at 65,000), but on the check demos it stands still:
 new rooms 0.0410, 0.0421, 0.0435; training rooms 0.0427, 0.0435, 0.0423. Angle right in new rooms 76.1, 75.5, 75.2, 75.0 % (50,000 to 65,000). So this part may begin to learn its demos by heart. The whole error in new rooms
@@ -2869,3 +2885,19 @@ Early test while the training still runs, asked by the user to find problems now
 - **The teacher on the same questions:** 949/1018 = 93.2 % (whole jobs 175/177 = 99 %, basics in new rooms 152/168 = 90 %, SO-101 106/138 = 77 %). In the basics and in new combinations (78/84, teacher 76/84) the model is as good as its teacher. The jobs are possible, so the gap there (47 to 99 %) is the model's.
 - Only on what the teacher could do: all 712/949 = 75 %, trained 376/509 = 74 %, never trained 72/91 = 79 %.
 - The big test (8,594 questions) was not started: the user wanted it only after a good small test.
+
+**Does more training help? Step 75,000 on the same 1,018 questions (29 December):**
+
+| | Step 75,000 | Step 110,000 | Solved only by 75,000 / only by 110,000 |
+|---|---|---|---|
+| All | 712 = 69.9 % | 752 = 73.9 % | 62 / 102 (p = 0.002) |
+| Single tasks (598) | 516 = 86.3 % | 520 = 87.0 % | 36 / 40 (chance) |
+| Open, close, press (104) | 66 = 63.5 % | 77 = 74.0 % | 5 / 16 (p = 0.03) |
+| Whole jobs, both wordings (287) | 113 = 39.4 % | 134 = 46.7 % | 17 / 38 (p = 0.006) |
+| Steps of the jobs done | 230/496 | 278/496 | |
+| Trained tasks, moves and jobs (545) | 374 = 68.6 % | 397 = 72.8 % | 34 / 57 (p = 0.02) |
+| Never trained (102) | 76 = 74.5 % | 80 = 78.4 % | 4 / 8 (chance) |
+
+- Yes, for the jobs and moves; the single tasks were already as good as the teacher. So the training goes on to the end.
+- More training did nothing for two jobs: fill the rack 0/15 both times, feed the belt 2/15 both times. Pin 10/18 to 6/18 and battery 7/15 to 5/15 went down, but these are few tasks.
+- Turns of 30 degrees or more: 184/213 and 185/213. The falling angle number of the checks does not show up when the robot drives.
