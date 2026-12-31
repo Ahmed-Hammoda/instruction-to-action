@@ -49,7 +49,7 @@ def test_the_paper_is_always_the_same_and_the_same_for_every_arm():
 
 
 def test_the_program_knows_the_same_arms_and_parts(program):
-    assert program.ARMS == exam.ALL_ARMS and tuple(program.TITLES) == exam.GROUPS
+    assert program.ARMS == exam.ALL_ARMS and tuple(program.TITLES) == exam.GROUPS + exam.EXTRA and program.EXTRA == exam.EXTRA
 
 
 def test_new_sentences_are_in_no_demo():
@@ -138,3 +138,20 @@ def test_report_counts_right(program, tmp_path):
     assert "6/10 = 60.0 %" in text and "10 questions answered, 1 without a possible scene" in text and "lifted, not held 2" in text and "not lifted 2" in text
     assert "It solved 6 of the 10 questions" in program.report([tmp_path], tmp_path)
     assert "The same 10 questions" in program.report([tmp_path, tmp_path])
+
+
+def test_the_skills_are_not_part_of_the_test():
+    assert not {q.group for q in exam.paper("test")} & set(exam.EXTRA)
+    more = exam.paper("val", groups=exam.EXTRA)
+    assert {q.group for q in more} == set(exam.EXTRA) and ("stand" in {q.cell for q in more if q.arm == "franka"}) and not any(q.cell == "stand" and q.arm == "so101" for q in more)
+
+
+@needs_rooms
+@pytest.mark.parametrize("cell", ["insert", "peg"])
+def test_kept_objects_are_in_no_demo_of_the_skill(env, cell):
+    from ita_sim import skills
+    for group, kept in (("kept", True), ("skills", False)):
+        for k in range(3):
+            obs, _ = exam.begin(env, ask(cell, group, k=k))
+            assert obs is not None and (env.task.target.word in skills.KEPT[cell]) == kept
+            assert int(env.task.dest.item.name.rsplit("_", 1)[1]) % 2 == 1        # demos have even numbers

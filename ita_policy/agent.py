@@ -9,6 +9,8 @@ from ita_policy.encoders import Eyes, Reader
 from ita_policy.model import Policy, hand_state, look_back, point_rays
 
 CLOSE = (120, 160)                       # rows and columns of the part of the hand camera (240 x 320) around the finger tips
+FINE = (60, 80)                          # an even closer part: what is right in front of the finger tips and what they hold
+FINE_AT = {(48, 80): (100, 120), (88, 104): (95, 165)}                  # where it begins, for every value of ArmKind.look
 LOOK = (48, 80)                          # its first row and column with the Robotiq hand; other hands: ita_sim.arms.ArmKind.look
 
 
@@ -30,10 +32,11 @@ def part_to_do(chunk, steps: int = 8, still: float = 0.05):
 
 
 class Agent:
-    def __init__(self, policy: Policy, device="cuda", close=None):
-        """close: also prepare the closer look, when another policy than this one needs it (training)."""
+    def __init__(self, policy: Policy, device="cuda", close=None, fine=None):
+        """close, fine: also prepare these closer looks, when another policy than this one needs them (training)."""
         self.policy, self.device = policy.to(device), device
         self.close = policy.c.close if close is None else close
+        self.fine = policy.c.fine if fine is None else fine
         self.eyes, self.reader = Eyes(policy.c.vision).to(device), Reader(device)
         self.amp = torch.autocast("cuda", torch.bfloat16, enabled=str(device).startswith("cuda"))
 
@@ -47,18 +50,22 @@ class Agent:
             b["scene_K"], b["wrist_K"] = K.chunk(2)
         if loose is not None:
             b["scene_pos"], b["scene_rot"] = loose(b["scene_pos"], b["scene_rot"])
-        cams = ["scene", "wrist"]
-        if self.close:
+        cuts = {}                                                              # name -> first row and column, size
+        if self.close or self.fine:
             wrist, corner = pictures.chunk(2)[1], b["look"].long()
             assert wrist.shape[-2:] == (240, 320)
-            b["close_K"] = b["wrist_K"].clone()
-            b["close_K"][:, :2, 2] -= corner.flip(-1)
-            b["close_pos"], b["close_rot"] = b["wrist_pos"], b["wrist_rot"]
-            cams.append("close")
+        if self.close:
+            cuts["close"] = corner, CLOSE
+        if self.fine:
+            cuts["fine"] = torch.tensor([FINE_AT[tuple(x)] for x in corner.tolist()], device=corner.device), FINE
+        for name, (at, _) in cuts.items():
+            b[name + "_K"] = b["wrist_K"].clone()
+            b[name + "_K"][:, :2, 2] -= at.flip(-1)
+            b[name + "_pos"], b[name + "_rot"] = b["wrist_pos"], b["wrist_rot"]
+        cams = ["scene", "wrist", *cuts]
         with torch.no_grad(), self.amp:
             seen = list(self.eyes(pictures).float().chunk(2))
-            if self.close:
-                seen.append(self.eyes(cut_out(wrist, corner)).float())
+            seen += [self.eyes(cut_out(wrist, *cut)).float() for cut in cuts.values()]
         words, keep = self.reader(b["command"], self.policy.c.apart)
         if "ask" in b:                                                         # training: other words for the same pictures
             b["ask_for"] = (*self.reader(b["ask"], self.policy.c.apart), b["ask_points"])
@@ -66,7 +73,7 @@ class Agent:
                  state=hand_state(b["hand_pos"], b["hand_rot"], b["grip"]))
         o["belt"] = b["belt"] if "belt" in b else torch.zeros_like(b["hand_pos"])
         for c in cams:
-            size = CLOSE if c == "close" else b[c].shape[-2:]
+            size = cuts[c][1] if c in cuts else b[c].shape[-2:]
             o[c + "_ray"] = point_rays(b[c + "_K"], b[c + "_pos"], b[c + "_rot"], size)
         return o, b
 

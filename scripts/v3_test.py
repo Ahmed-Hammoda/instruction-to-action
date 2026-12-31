@@ -250,7 +250,7 @@ def run_policy(a, todo, write):
             actions, _, over = agent.act([o for _, o, _ in looks], [c for *_, c in looks], over=True)
             for (pipe, *_), act, end in zip(looks, actions, [0] * len(looks) if over is None else over):
                 sure[pipe] = sure[pipe] + 1 if asked[pipe]["group"] == "own_end" and end > 0.5 else 0
-                pipe.send(("end", []) if sure[pipe] >= 2 else ("act", part_to_do(act)))
+                pipe.send(("end", []) if sure[pipe] >= 2 else ("act", part_to_do(act, a.look_after)))
 
 
 def run_teacher(a, todo, write):
@@ -294,7 +294,9 @@ def with_range(rows) -> str:
 
 
 TITLES = dict(new_rooms="Basics, new rooms", known_rooms="Basics, training rooms", new_combos="New combinations", new_objects="New objects", moves="Open, close, press",
-              jobs="Whole jobs", job_words="Jobs in new words", words="One scene, four sentences", hard="Hard scenes", own_end="Says itself when done")
+              jobs="Whole jobs", job_words="Jobs in new words", words="One scene, four sentences", hard="Hard scenes", own_end="Says itself when done",
+              skills="General skills", kept="Skills with objects never used so")
+EXTRA = ("skills", "kept")                                                # not in the test, only with --groups
 
 
 def table(first, heads, lines) -> list[str]:
@@ -354,7 +356,7 @@ def report(folders, teacher="") -> str:
         g = group["new_objects"]
         out += ["## New objects", "", *by(g, "Object", "cell", arms), *by([dict(r, where="houses" if r["house"] else "workplaces") for r in g], "Where", "where", arms), "Step by step:", ""]
         out += table("Arm", ["Right object", "Lifted", "Right place", "Finished"], [[a, *(share([r for r in g if a in (r["arm"], "") or a == "all"], k) for k in ("right", "lifted", "there", "success"))] for a in [*arms, "all"]])
-    for g in ("moves", "jobs"):
+    for g in ("moves", "jobs", *EXTRA):
         if group[g]:
             out += [f"## {TITLES[g]}", "", *by(group[g], "Task", "cell", arms, list(dict.fromkeys(r["cell"] for r in group[g])))]
     if group["jobs"]:
@@ -409,6 +411,7 @@ def main():
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--fresh", type=int, default=60, help="a simulator is replaced after so many questions")
     p.add_argument("--keep-ram", type=float, default=8, help="fewer simulators when less than so many GB are free")
+    p.add_argument("--look-after", type=int, default=8, help="the policy looks again after so many of its 16 actions")
     p.add_argument("--film", default="", help="folder for a video of every question; only for small shares")
     p.add_argument("--sim-python", default="", help="another Python for the simulators, when MuJoCo and the policy need different ones")
     a = p.parse_args()
@@ -418,7 +421,7 @@ def main():
         if len(a.report) == 1:
             (Path(a.report[0]).expanduser() / "report.md").write_text(text + "\n", encoding="utf8")
         return
-    arms, groups = tuple(filter(None, a.arms.split(","))) or ARMS, tuple(filter(None, a.groups.split(","))) or tuple(TITLES)
+    arms, groups = tuple(filter(None, a.arms.split(","))) or ARMS, tuple(filter(None, a.groups.split(","))) or tuple(g for g in TITLES if g not in EXTRA)
     if not set(arms) <= set(ARMS) or not set(groups) <= set(TITLES):
         p.error("unknown arm or group")
     what = [a.split, arms, groups, a.share]
@@ -431,7 +434,7 @@ def main():
         p.error("give --out and either --model or --teacher")
     out = Path(a.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
-    who, f = dict(model="teacher" if a.teacher else str(Path(a.model).resolve()), split=a.split), out / "settings.json"
+    who, f = dict(model="teacher" if a.teacher else str(Path(a.model).resolve()), split=a.split, **({} if a.look_after == 8 else dict(look_after=a.look_after))), out / "settings.json"
     if f.exists() and json.loads(f.read_text()) != who:
         sys.exit(f"{out} holds the answers of {json.loads(f.read_text())}")
     f.write_text(json.dumps(who))

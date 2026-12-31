@@ -19,7 +19,7 @@ A Case stands in for a Task (tasks.py): it has a command, a target, a goal that 
 import mujoco
 import numpy as np
 
-from ita_sim import assets, fixtures, parts, places
+from ita_sim import assets, fixtures, parts, places, tasks
 from ita_sim.arms import JAW
 from ita_sim.robot import CONTROL_DT, MAX_MOVE, MAX_TURN, rotmat, rotvec
 from ita_sim.rooms import Spot
@@ -31,6 +31,9 @@ ON_LINE = ("gear", "hex nut", "bolt", "bearing", "battery", "shaft", "tape roll"
 RUSTY = ("gear", "hex nut", "bolt", "bearing", "shaft", "metal block")
 RINGS = ("bearing", "hex nut", "gear", "tape roll")
 ROUND = ("gear", "bolt", "bearing", "battery", "shaft", "tape roll", "pill bottle", "sample tube")
+
+
+ROUND_THINGS = tasks.ROUND
 
 
 class NoRoom(Exception):
@@ -506,6 +509,16 @@ def take(ex, p, z=None, rise=0.10, tries=3):
     """Take a standing object. z: height of the hand, when not the usual one. Returns how the hand is turned.
     When the object slips, go up, open and try again; what went wrong is not meant to be learned."""
     s = ex.env.scene
+    ex.under = None if z is None else z - s.z_range(p)[1]                    # to take it in the same way again
+    if ex.oops("grasp"):
+        over, yaw = ex._options(p)[0]
+        ex.free = True
+        yield from _go(ex, ex._above(over), ex.env.kin.top_down(yaw), False)
+        ex.free = False
+        yield from ex._miss(p)
+        if s.tilt(p) > 12:
+            yield from stand_up(ex, p)
+        z = None if z is None else s.z_range(p)[1] + ex.under
     for k in range(tries):
         begin, pick = ex.env.steps, None
         for last in (False, True):
@@ -533,8 +546,158 @@ def take(ex, p, z=None, rise=0.10, tries=3):
         ex.way += 1
 
 
+def _yaw(ex):
+    c = ex.env.ctrl.rot[:, ex.env.kin.close_axis]
+    return np.arctan2(c[1], c[0])
+
+
+def stand_up(ex, p):
+    """An object lies or leans: hold it with a hand that leans to one side, lean to the other side, and put it down upright."""
+    s, kin, z = ex.env.scene, ex.env.kin, np.array([0, 0, 1.0])
+    if s.tilt(p) < 12:
+        return
+    if p.word in ROUND_THINGS or p.kind.grasp != "body" or ex.env.kind.one_jaw:
+        raise ex.stuck("fell over, cannot stand it up")
+    axis, long = s.rotation(p)[:, 2], p.size[2]
+    if long < 1.3 * p.size[:2].min():
+        raise ex.stuck("fell over, too short to stand it up")
+    n = np.cross(axis, z)
+    n /= np.linalg.norm(n)                                                  # turning about n by phi brings it upright; the fingers close along n
+    phi = np.radians(s.tilt(p))
+    grasp = s.centre(p) + axis * min(0.12 * long, 0.02)
+    lean = lambda yaw, a: s.R_base.T @ rotmat(a * n) @ s.R_base @ kin.top_down(yaw)
+    first = np.arctan2(n[1], n[0]) - s.spot.yaw
+    now, best = _yaw(ex), None
+    for y in sorted((first + k * np.pi for k in range(-3, 4)), key=lambda y: abs(y - now)):
+        if abs(y - now) > np.pi * 0.8:
+            continue
+        q, worst = ex.env.ctrl.q.copy(), 0.0
+        for a, up in ((-phi / 2, 0.10), (-phi / 2, 0.0), (-phi / 2, 0.12), (phi / 2, 0.12), (phi / 2, 0.45 * long)):
+            goal, rot = s.to_base(grasp + up * z), lean(y, a)
+            for _ in range(60):
+                pos, r = kin.fk(q)
+                e, w = goal - pos, rotvec(rot @ r.T)
+                left = np.linalg.norm(e) + 0.1 * np.linalg.norm(w)
+                if left < 0.004:
+                    break
+                q = kin.ik(q, pos + e * min(1, MAX_MOVE / max(np.linalg.norm(e), 1e-9)), rotmat(w * min(1, 0.6 * MAX_TURN / max(np.linalg.norm(w), 1e-9))) @ r)
+            worst = max(worst, left)
+        if worst < 0.008:
+            best = y
+            break
+    if best is None:
+        raise ex.stuck("fell over, the hand cannot lean so far")
+    down, up = lean(best, -phi / 2), lean(best, phi / 2)
+    high = max([s.z_range(q)[1] for q in s.placed if q is not p] + [grasp[2]]) + 0.04
+    ex.free = True
+    yield from _go(ex, np.array([*grasp[:2], max(high, grasp[2] + 0.10)]), down, False)
+    ex.free = False
+    yield from _go(ex, grasp + [0, 0, 0.002], down, False, 0.6)
+    yield from ex._wait(True, 6)
+    yield from _go(ex, grasp + [0, 0, 0.12], down, True, 0.7)
+    if not s.touching(p):
+        raise ex.stuck("fell over and slipped")
+    cells, free = s.spot.cells, s.spot.margin > p.size[:2].max() / 2 + 0.035
+    for q in s.placed:                                                      # a free point close by
+        if q is not p:
+            free = free & (np.linalg.norm(cells - s.centre(q)[:2], axis=1) > p.size[:2].max() / 2 + getattr(q, "room", q.radius) + 0.045)
+    r = np.linalg.norm(cells - s.spot.base[:2], axis=1)
+    free = free & (r > ex.env.kind.near) & (r < 0.60)
+    if not free.any():
+        raise ex.stuck("fell over, no room to stand it up")
+    xy = cells[free][np.argmin(np.linalg.norm(cells[free] - s.centre(p)[:2], axis=1))]
+    yield from _go(ex, _set_hand(ex), up, True, 0.7)
+    now = _set_hand(ex)
+    over = max([s.z_range(q)[1] for q in s.placed if q is not p] + [s.spot.height]) + now[2] - s.z_range(p)[0] + 0.02
+    if np.linalg.norm(xy - s.centre(p)[:2]) > 0.02:
+        yield from _go(ex, np.array([*now[:2], max(now[2], over)]), up, True, 0.9)
+        yield from _go(ex, np.array([*(xy + now[:2] - s.centre(p)[:2]), max(now[2], over)]), up, True, 0.9)
+    left = np.cross(s.rotation(p)[:, 2], z)                                 # it may have turned a little in the fingers
+    if 2 < s.tilt(p) < 25:
+        up = s.R_base.T @ rotmat(left) @ s.R_base @ ex.env.ctrl.rot
+        yield from _go(ex, _set_hand(ex), up, True, 0.5)
+    now = _set_hand(ex)
+    yield from _go(ex, now - [0, 0, s.z_range(p)[0] - s.spot.height - 0.002], up, True, 0.6)
+    yield from ex._wait(False, 6)
+    out = s.R_base @ ex.env.ctrl.rot[:, kin.out_axis] * -kin.out_sign       # back the way the fingers point
+    yield from _go(ex, _set_hand(ex) + 0.07 * out * np.sign(out[2]), up, False, 0.8)
+    yield from _go(ex, _set_hand(ex) + [0, 0, 0.05], kin.top_down(_yaw(ex)), False, 0.9)
+    yield from ex._wait(False, 3)
+    if s.tilt(p) > 12:
+        raise ex.stuck("does not stand")
+
+
+def _wrong_place(ex, p, goal_xy, low, rot, high, how):
+    """Put it down beside its place, on purpose. rim: notice it while the object is still in the hand. drop: let go first."""
+    s, rng = ex.env.scene, ex.rng
+    a, far = rng.uniform(-np.pi, np.pi), rng.uniform(0.012, 0.045)
+    xy = goal_xy + far * np.array([np.cos(a), np.sin(a)])
+    ex.learn = False
+    try:
+        yield from _go(ex, np.array([*(xy + _set_hand(ex)[:2] - s.centre(p)[:2]), high]), rot, True, 0.8)
+        still = 0
+        for _ in range(60):                                                 # down, until it stands on something
+            before = s.z_range(p)[0]
+            if before < low + 0.002 or still > 2:
+                break
+            yield _to(ex, _set_hand(ex) - [0, 0, 0.006], rot, True, 0.5)
+            still = still + 1 if before - s.z_range(p)[0] < 0.0012 else 0
+        if how == "rim":
+            yield from ex._wait(True, int(rng.integers(0, 5)))
+            ex.learn = True
+            yield from _go(ex, _set_hand(ex) + [0, 0, rng.uniform(0.03, 0.05)], rot, True, 0.8)
+            if not s.touching(p) or s.tilt(p) > 25:
+                raise ex.stuck("lost it at the wrong place")
+            return
+        yield from ex._wait(False, 5)
+        if rng.random() < 0.6:
+            yield from _go(ex, _set_hand(ex) + [0, 0, rng.uniform(0.04, 0.09)], rot, False, 0.8)
+            yield from ex._wait(False, int(rng.integers(0, 4)))
+    finally:
+        ex.learn = True
+    over = max(s.z_range(q)[1] for q in s.placed) + 0.06
+    yield from _go(ex, np.array([*_set_hand(ex)[:2], max(_set_hand(ex)[2], over)]), ex.env.kin.top_down(_yaw(ex)), False, 0.9)
+    yield from stand_up(ex, p)
+    yield from take(ex, p, None if ex.under is None else s.z_range(p)[1] + ex.under)
+
+
+def _arrive_beside(ex, p, goal_xy, low, rot, high):
+    """Bring the held object to a point 0.5 to 4 cm beside its place, at any height above what stands there, and from there sideways over
+    the place. Only the way sideways is meant to be learned. The hand comes straight to the wrong point, so its path does not tell where
+    the place is: the policy has to look."""
+    s, rng = ex.env.scene, ex.rng
+    a, far = rng.uniform(-np.pi, np.pi), rng.uniform(0.005, 0.04)
+    wrong = goal_xy + far * np.array([np.cos(a), np.sin(a)])
+    hand = lambda xy: xy + _set_hand(ex)[:2] - s.centre(p)[:2]              # where the hand must be to have the object there
+    near = [s.z_range(q)[1] for q in s.placed if q is not p and np.linalg.norm(s.centre(q)[:2] - goal_xy) < q.radius + p.radius + 0.05]
+    ex.learn = False
+    try:
+        yield from _go(ex, np.array([*hand(wrong), high]), rot, True)
+        now = _set_hand(ex)
+        least = now[2] - s.z_range(p)[0] + max(near + [low]) + 0.012
+        yield from _go(ex, np.array([*hand(wrong), rng.uniform(min(least, high), high + 0.03)]), rot, True, 0.7)
+        yield from ex._wait(True, int(rng.integers(0, 4)))                   # sometimes it stands still there, sometimes it does not
+    finally:
+        ex.learn = True
+    begin, speed = ex.env.steps, rng.uniform(0.12, 0.35)                     # slow: more pictures of how the place comes nearer
+    yield from _go(ex, np.array([*hand(goal_xy), _set_hand(ex)[2]]), rot, True, speed)
+    ex.fixes.append((begin, ex.env.steps))
+
+
 def put(ex, p, goal_xy, low, rot=None, up=0.09, exact=False):
-    """Bring the held object over a point, let it down until its bottom is at height low, let go and go up. rot: how to hold it there."""
+    """Bring the held object over a point, let it down until its bottom is at height low, let go and go up. rot: how to hold it
+    there, or a function that says so when the object is in the hand."""
+    turned = rot if callable(rot) else None
+    rot = turned() if turned else rot
+    how = ex.oops("rim", "drop", "drop")
+    if how:
+        s = ex.env.scene
+        others = [s.z_range(q)[1] for q in s.placed if q is not p and getattr(q, "z", None) is None] + [low]
+        hand, keep = _set_hand(ex), ex.env.ctrl.rot.copy()
+        high = max(hand[2], max(others) + hand[2] - s.z_range(p)[0] + 0.03)
+        yield from _go(ex, np.array([*hand[:2], high]), keep, True, 0.9)
+        yield from _wrong_place(ex, p, goal_xy, low, keep if rot is None else rot, high, how)
+        rot = turned() if turned else rot
     s = ex.env.scene
     hang = _set_hand(ex)[2] - s.z_range(p)[0]
     now = _set_hand(ex)
@@ -543,7 +706,10 @@ def put(ex, p, goal_xy, low, rot=None, up=0.09, exact=False):
     high = (max(others) if far else low) + hang + 0.03
     rot = ex.env.ctrl.rot.copy() if rot is None else rot
     yield from _go(ex, np.array([*now[:2], max(now[2], high)]), ex.env.ctrl.rot.copy(), True, 0.9)
-    for speed in (1.0, 0.5):                                                # turning may have moved the object in the hand: look again
+    beside = ex.aside()
+    if beside:
+        yield from _arrive_beside(ex, p, goal_xy, low, rot, max(now[2], high))
+    for speed in () if beside else (1.0, 0.5):                              # turning may have moved the object in the hand: look again
         shift = _set_hand(ex)[:2] - s.centre(p)[:2]
         yield from _go(ex, np.array([*(goal_xy + shift), max(now[2], high) if speed == 1.0 else _set_hand(ex)[2]]), rot, True, speed)
     if not s.touching(p):
@@ -575,8 +741,18 @@ def press(ex, top, down):
     tips = _any(ex)
     yaw = _best_yaw(ex, [top + _tip(ex, tips[0]) + [0, 0, 0.09], top + _tip(ex, tips[0])], tips)
     rot, top = ex.env.kin.top_down(yaw), top + _tip(ex, yaw)
-    yield from _go(ex, top + [0, 0, 0.09], rot, True)
-    yield from _go(ex, top + [0, 0, 0.03], rot, True, 0.7)
+    if ex.oops("hover") or ex.aside():                                      # it stands somewhere above and does not go down
+        ex.learn = False
+        a, far, high = ex.rng.uniform(-np.pi, np.pi), ex.rng.uniform(0.0, 0.045), ex.rng.uniform(0.012, 0.07)
+        yield from _go(ex, top + [far * np.cos(a), far * np.sin(a), 0.09], rot, True)
+        yield from _go(ex, top + [far * np.cos(a), far * np.sin(a), high], rot, True, 0.7)
+        yield from ex._wait(True, int(ex.rng.integers(0, 12)))
+        ex.learn, begin = True, ex.env.steps
+        yield from _go(ex, top + [0, 0, max(0.02, high)], rot, True, ex.rng.uniform(0.12, 0.35) if ex.beside else 0.7)
+        ex.fixes.append((begin, ex.env.steps))
+    else:
+        yield from _go(ex, top + [0, 0, 0.09], rot, True)
+        yield from _go(ex, top + [0, 0, 0.03], rot, True, 0.7)
     for _ in range(45):
         if down():
             break
@@ -638,22 +814,14 @@ class Battery(Case):
         yield from _go(ex, _set_hand(ex) + [0, 0, ex.off], rot, False, 0.8)
         self.target = self.new
         low = s.z_range(self.new)[0]
-        rot = yield from take(ex, self.new, min(low + (fixtures.WELL + 0.022) * k, s.z_range(self.new)[1] - 0.012))
-        now, hang = _set_hand(ex), _set_hand(ex)[2] - s.z_range(self.new)[0]
-        high = max(now[2], hole[2] + hang + 0.03, max(s.z_range(q)[1] for q in self.placed if q is not self.new) + hang + 0.02)
-        yield from _go(ex, np.array([*now[:2], high]), rot, True, 0.9)
-        shift = _set_hand(ex)[:2] - s.centre(self.new)[:2]
-        yield from _go(ex, np.array([*(hole[:2] + shift), high]), rot, True, 0.8)
-        now = _set_hand(ex)
-        yield from _go(ex, np.array([*now[:2], hole[2] + hang + 0.008]), rot, True, 0.7)
-        yield from _sink(ex, self.new, hole[:2], rot, hole[2] - 0.012 * k)
-        yield from ex._wait(False, 6)
-        yield from _go(ex, _set_hand(ex) + [0, 0, 0.09 * k], rot, False, 0.8)
+        yield from take(ex, self.new, min(low + (fixtures.WELL + 0.022) * k, s.z_range(self.new)[1] - 0.012))
+        yield from put(ex, self.new, hole[:2], hole[2] - 0.012 * k, up=0.09 * k, exact=0.020)
         yield from ex._wait(False, 10)
 
 
 class Valve(Case):
     name, kinds = "valve", (5, 9, 10, 15, 15)
+    high = 0.114                                   # of the point of the hand beside the lever
 
     def build(self, spot, place):
         self.dest = self.target = self.stand_on(spot, "pipe valve", 0.15, far=min(self.env.kind.far, 0.60))
@@ -675,7 +843,7 @@ class Valve(Case):
 
     def beside(self, a, behind, way):
         """Beside the end of the lever when it stands at angle a."""
-        return self.at(self.dest, (self.r * np.cos(a) + way * behind * np.sin(a), self.r * np.sin(a) - way * behind * np.cos(a), 0.114))
+        return self.at(self.dest, (self.r * np.cos(a) + way * behind * np.sin(a), self.r * np.sin(a) - way * behind * np.cos(a), self.high))
 
     def arc(self, way, tip=0.0):
         a, b = (0.0, np.pi / 2) if way > 0 else (np.pi / 2, 0.0)
@@ -695,7 +863,16 @@ class Valve(Case):
         rot, tip = ex.env.kin.top_down(yaw), _tip(ex, yaw)
         point = lambda a, behind, z=0.0: self.beside(a, behind, way) + tip + [0, 0, z]
         start = self.angle()
-        yield from _go(ex, point(start, 0.045, 0.09), rot, True)
+        if ex.oops("hover") or ex.aside():                                  # it stands somewhere above the lever and does not go down
+            ex.learn = False
+            off = np.array([*ex.rng.uniform(-0.05, 0.05, 2), ex.rng.uniform(0.04, 0.09)])
+            yield from _go(ex, point(start, 0.02) + off, rot, True)
+            yield from ex._wait(True, int(ex.rng.integers(0, 12)))
+            ex.learn, begin = True, ex.env.steps
+            yield from _go(ex, point(start, 0.045, max(0.03, off[2])), rot, True, ex.rng.uniform(0.12, 0.35) if ex.beside else 0.8)
+            ex.fixes.append((begin, ex.env.steps))
+        else:
+            yield from _go(ex, point(start, 0.045, 0.09), rot, True)
         yield from _go(ex, point(start, 0.045), rot, True, 0.7)
         for _ in range(110):
             a = self.angle()
@@ -711,11 +888,13 @@ class Valve(Case):
 
 class Button(Case):
     name, kinds, limit = "button", (5, 7, 9, 14, 15), 300
+    high = 0.018                                   # of a button above the panel
 
     def build(self, spot, place):
         self.dest = self.target = self.stand_on(spot, "button panel", 0.15)
         self.colours = list(self.plan_of(self.dest).buttons)
-        self.colour = str(self.rng.choice(self.colours))
+        rare = np.array([3.0 if c == "blue" else 1.0 for c in self.colours])
+        self.colour = str(self.rng.choice(self.colours, p=rare / rare.sum()) if self.env.cfg.even else self.rng.choice(self.colours))
         self.must_see = [self.dest]
         self.say(f"press the {self.colour} button", f"push the {self.colour} button", f"hit the {self.colour} button", f"press the {self.colour} one", f"press {self.colour}", f"use the {self.colour} button")
 
@@ -737,11 +916,11 @@ class Button(Case):
         return self.pressed == [self.colour] and not scene.touching(self.dest)
 
     def points(self):
-        top = self.scene.d.xpos[self.where[self.colour]] + [0, 0, 0.018 * self.k]
+        top = self.scene.d.xpos[self.where[self.colour]] + [0, 0, self.high * self.k]
         return [([top + [0, 0, 0.09], top], _any(self))]
 
     def teach(self, ex):
-        yield from press(ex, self.scene.d.xpos[self.where[self.colour]] + [0, 0, 0.018 * self.k], lambda: self.pressed)
+        yield from press(ex, self.scene.d.xpos[self.where[self.colour]] + [0, 0, self.high * self.k], lambda: self.pressed)
         yield from ex._wait(True, 10)
 
 
@@ -821,10 +1000,9 @@ class Nest(Case):
     def load(self, ex, p):
         """From the table into the nest."""
         yield from take(ex, p)
-        yaws = _turned_like(ex, p, self.dest.yaw) if p.word == "metal block" else _any(ex)
         goal = self.nest()
-        rot = ex.env.kin.top_down(_best_yaw(ex, [goal + [0, 0, 0.12], goal + [0, 0, 0.03]], yaws))
-        yield from put(ex, p, goal[:2], goal[2] + 0.004, rot)
+        turned = lambda: ex.env.kin.top_down(_best_yaw(ex, [goal + [0, 0, 0.12], goal + [0, 0, 0.03]], _turned_like(ex, p, self.dest.yaw) if p.word == "metal block" else _any(ex)))
+        yield from put(ex, p, goal[:2], goal[2] + 0.004, turned)
 
     def start_top(self):
         x, y, z = self.plan_of(self.dest).start
@@ -1196,8 +1374,8 @@ class Stack(Case):
             yield from take(ex, p)
             low = s.z_range(first or self.dest)[1]
             goal = (s.centre(first) if first else at)[:2]
-            rot = ex.env.kin.top_down(_best_yaw(ex, [[*goal, low + 0.11], [*goal, low + 0.04]], _turned_like(ex, p, self.dest.yaw)))
-            yield from put(ex, p, goal, low + 0.004, rot, up=0.07)
+            turned = lambda p=p, goal=goal, low=low: ex.env.kin.top_down(_best_yaw(ex, [[*goal, low + 0.11], [*goal, low + 0.04]], _turned_like(ex, p, self.dest.yaw)))
+            yield from put(ex, p, goal, low + 0.004, turned, up=0.07)
             first = p
         yield from ex._wait(False, 10)
 
@@ -1260,10 +1438,11 @@ def can(arm: str) -> list[str]:
     return [c for c in CASES if c not in NOT_FOR.get(arm, ())]
 
 
-def rooms(case: str, arm_on_table: bool, split: str) -> list[int]:
-    if CASES[case].line:
+def rooms(case, arm_on_table: bool, split: str) -> list[int]:
+    """case: its class."""
+    if case.line:
         return [r for r in places.lines(arm_on_table) if assets.room_split(r) == split]
-    return [100 * k + i for k in CASES[case].kinds for i in range(1, 31) if assets.room_split(100 * k + i) == split]
+    return [100 * k + i for k in case.kinds for i in range(1, 31) if assets.room_split(100 * k + i) == split]
 
 
 def line_spot(kind, place, rng) -> Spot:

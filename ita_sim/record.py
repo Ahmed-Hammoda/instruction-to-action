@@ -18,11 +18,13 @@ from ita_sim.expert import Expert
 from ita_sim.robot import CONTROL_DT
 from ita_sim.scene import WRIST_CAM
 
-FORMAT = 7                    # 3: learn (False for steps that are wrong on purpose), misses, shorter waits
+FORMAT = 9                    # 3: learn (False for steps that are wrong on purpose), misses, shorter waits
                               # 4: after a miss the fingers stay closed until the hand is up again
                               # 5: some have a lesson, see lessons.py. Later also with the way of all objects
                               # 6: with the name of the arm; new objects, wide (EnvConfig.wide)
                               # 7: all kinds of objects (EnvConfig.many), real cases (cases.py), the speed of the belt, more than one try
+                              # 8: general skills (skills.py), mistakes on purpose in jobs, rare colours more often (even)
+                              # 9: the hand arrives beside the place and goes sideways first (beside); fixes: the steps in which it does
 
 
 MOST = 9                      # objects of which the way is saved
@@ -69,16 +71,17 @@ def _write_video(path, frames, fps):
 
 
 def make_demo(env: HouseEnv, seed: int, root, push_chance: float = 0.4, miss_chance: float = 0.0,
-              late_chance: float = 0.0, lesson: bool | str = False, without=(), new: bool = False, above: bool = False, case: bool | str = False, tries: int = 1) -> dict:
+              late_chance: float = 0.0, lesson: bool | str = False, without=(), new: bool = False, above: bool = False, case: bool | str = False, tries: int = 1, mistakes: float = 0.0, beside: float = 0.0) -> dict:
     """Play one seed and save it if it is clean. Returns one line for the list of all seeds.
     lesson: a scene of lessons.py, True for the usual mix or the name of one lesson. without: tasks (object, place, relation) that are not wanted.
     new: the wanted object is one of assets.NEW_KINDS. above: the hand turns only above the object.
     case: a scene of cases.py, True for the usual mix or the name of one. tries: so often the teacher may begin again in the
-    same scene, each time with another way to hold things."""
+    same scene, each time with another way to hold things. mistakes: share of the cases with one or two mistakes on purpose that are repaired.
+    beside: in cases, chance at every place that the hand first arrives a little beside it."""
     rng = np.random.default_rng([seed, 1])                   # apart from the scene's own random numbers
     todo = lessons.plan(seed, env, lesson if isinstance(lesson, str) else "") if lesson else None
     if case:
-        return _make_case(env, seed, root, push_chance, case if isinstance(case, str) else "", tries)
+        return _make_case(env, seed, root, push_chance, case if isinstance(case, str) else "", tries, mistakes, beside)
     words = tuple(todo["words"]) if lesson else tasks.many_words(rng, without) if env.cfg.many else tasks.new_words(rng, env.words) if new else tasks.balanced_words(rng, env.words, env.can_pick)
     speed = float(rng.uniform(0.7, 1.0))
     room = int(rng.choice(env.rooms))                        # fixed, or rooms with large tables would win
@@ -107,11 +110,11 @@ def make_demo(env: HouseEnv, seed: int, root, push_chance: float = 0.4, miss_cha
     return save_demo(env, seed, root, row, log)
 
 
-def _make_case(env: HouseEnv, seed: int, root, push_chance, name, tries) -> dict:
+def _make_case(env: HouseEnv, seed: int, root, push_chance, name, tries, mistakes=0.0, beside=0.0) -> dict:
     rng = np.random.default_rng([seed, 1])
     speed = float(rng.uniform(0.8, 1.0))
     row = dict(seed=seed, case=name, case_asked=name, words=("", None, "case"), speed=round(speed, 3), room=0, saved=False, arm=env.cfg.arm, look=env.kind.look, wide=env.cfg.wide,
-               stand=env.cfg.stand, where=env.cfg.where, many=env.cfg.many, new=False, above=False, pushes=0, miss=False, late="")
+               stand=env.cfg.stand, where=env.cfg.where, many=env.cfg.many, even=env.cfg.even, new=False, above=False, pushes=0, miss=False, late="")
     for way in range(tries):
         try:
             env.reset_case(seed, name)
@@ -121,8 +124,10 @@ def _make_case(env: HouseEnv, seed: int, root, push_chance, name, tries) -> dict
         row.update(on_table(env), base=env.base, way=way, case=t.name, room=env.scene.room, words=(t.target.word, t.dest.word if t.dest else None, "case"),
                    command=t.command, skill="case", relation="case", target=t.target.item.name, dest=t.dest.item.name if t.dest else "", limit=t.limit)
         expert = Expert(env, speed, rng=np.random.default_rng([seed, 2, way]), way=way)
+        expert.mistakes = int(expert.rng.choice([1, 2], p=[0.65, 0.35])) if expert.rng.random() < mistakes else 0
+        expert.beside = beside
         r = expert.run(lambda obs, action, executed: log.append(one_step(env, obs, action, executed, expert.learn)), push, t.teach(expert))
-        row.update(steps=len(log), pushes=push.count, slips=len(expert.wrong), hits=int(r["hits"]))
+        row.update(steps=len(log), pushes=push.count, slips=len(expert.wrong), repaired=expert.repaired, fixes=expert.fixes, hits=int(r["hits"]))
         if r["success"] and not r["hits"]:
             break
     else:
@@ -208,6 +213,7 @@ def replay_demo(env: HouseEnv, path) -> tuple[bool, float]:
     m = d["meta"]
     env.use(m.get("arm", "franka"))
     env.cfg.wide, env.cfg.stand, env.cfg.many = m.get("wide", False), m.get("stand", False), m.get("many", False)
+    env.cfg.even = m.get("even", False)
     env.go(m.get("where", "houses"))
     obs = env.reset_case(m["seed"], m["case_asked"]) if m.get("case") else \
         lessons.begin(env, m["seed"], lessons.plan(m["seed"], env, "turn" if m["lesson"] == "turn" else "")) if m.get("lesson") else \

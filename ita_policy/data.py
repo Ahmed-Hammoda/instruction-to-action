@@ -105,6 +105,25 @@ def missing_turn(hand_rot, closes, demo):
     return np.arctan2(R[:, 1, 0] - R[:, 0, 1], R[:, 0, 0] + R[:, 1, 1]).astype(np.float32)
 
 
+def next_point(hand_pos, closes, learn, demo):
+    """For every step the place of the hand (3,) where the fingers close or open next: the exact hole, not only the rack.
+    When they do not move again, it is the lowest place the hand still goes down to, like on a button. nan: there is none,
+    or the hand goes there by mistake."""
+    n = len(demo)
+    ends = np.r_[demo[1:] != demo[:-1], True]
+    change = np.r_[(closes[1:] != closes[:-1]) & ~ends[:-1], False]                                # the fingers move at the next step
+    last = np.flatnonzero(change | ends)
+    stop = last[np.searchsorted(last, np.arange(n))]
+    at = np.minimum(stop + 1, n - 1)
+    out = np.where((change[stop] & learn[at])[:, None], hand_pos[at], np.nan)
+    # For the rest the lowest step from here to the end. Read backwards; every part lies far below the one before it, so the minimum starts anew.
+    z = hand_pos[::-1, 2].astype(np.float64) - 100.0 * np.cumsum(np.r_[False, stop[::-1][1:] != stop[::-1][:-1]])
+    new = np.r_[True, z[1:] < np.minimum.accumulate(z)[:-1]]
+    low = (n - 1 - np.maximum.accumulate(np.where(new, np.arange(n), 0)))[::-1]
+    down = ~change[stop] & (hand_pos[:, 2] - hand_pos[low, 2] > 0.01) & learn[low]
+    return np.where(down[:, None], hand_pos[low], out).astype(np.float32)
+
+
 def finished(demo, metas):
     """For every step: is the task done in this picture? 1 yes, 0 no, -1 unclear. A demo ends when the goal was true for
     `hold` steps, so its last pictures show a finished task."""
@@ -148,12 +167,13 @@ class Demos(torch.utils.data.Dataset):
     turns: examples in which the hand has to turn now, and by more than 20 degrees, come this many times in every round.
     early_turns: the same number for turns far away from the object, where the direction can hardly be seen (None: like turns,
     0: leave them out). The demos of the lesson "turn" show the turn above the object.
+    fixes: the few steps in which the hand goes sideways from beside a place to it (meta "fixes") come this many times.
     repeat: one number per folder, all its examples come so many times.
     objects: file of scripts/v2_objects.py, or "saved" when all demos are new enough to know their objects. With it every example also has a question about the same pictures: another
     sentence of the training demos (`sentences`) that fits what is on the table, and the points it means.
     """
 
-    def __init__(self, folder, part: str = "train", horizon: int = 16, without=(), turns: int = 1, early_turns: int | None = None, objects="", repeat=()):
+    def __init__(self, folder, part: str = "train", horizon: int = 16, without=(), turns: int = 1, early_turns: int | None = None, objects="", repeat=(), fixes: int = 1):
         """folder: one packed folder or a list of them."""
         folders = [Path(f) for f in (folder if isinstance(folder, (list, tuple)) else [folder])]
         self.folders, self.horizon, self.files = folders, horizon, None
@@ -178,9 +198,13 @@ class Demos(torch.utils.data.Dataset):
         self.path = np.c_[self.z["hand_pos"], self.z["grip"]].astype(np.float32)       # of all steps, for the memory
         self.path_first = np.searchsorted(self.z["demo"], np.arange(demos + 1))
         self.z["finished"] = finished(self.z["demo"], self.metas)
+        self.z["fixing"] = np.zeros(len(self.z["demo"]), bool)
+        for first, m in zip(self.path_first, self.metas):
+            for a, b in m.get("fixes", ()):
+                self.z["fixing"][first + a:first + b] = True
         self._find_objects(objects)
         self.picture = np.flatnonzero(~long_waits(self.z["action"], self.z["demo"], belt=self.z["belt"]))      # the steps that are used
-        for k in (*NUMBERS, "belt", "learn", "pushed", "demo", "finished"):
+        for k in (*NUMBERS, "belt", "learn", "pushed", "demo", "finished", "fixing"):
             self.z[k] = self.z[k][self.picture]
         self.z["first"] = np.searchsorted(self.z["demo"], np.arange(demos + 1))
         val = np.array([m["seed"] % 50 == 0 for m in self.metas])
@@ -195,6 +219,7 @@ class Demos(torch.utils.data.Dataset):
             self.sentences.setdefault(tuple(self.metas[d]["words"]), set()).add(self.metas[d]["command"])
         self.steps = np.flatnonzero(chosen[self.z["demo"]] & self.z["learn"])
         self.z["turn"] = missing_turn(self.z["hand_rot"], self.z["action"][:, 6] > 0, self.z["demo"])
+        self.z["aim"] = next_point(self.z["hand_pos"], self.z["action"][:, 6] > 0, self.z["learn"], self.z["demo"])
         far = np.abs(self.z["turn"]) > np.radians(20)
         above = np.array([m.get("above", m.get("lesson") == "turn") or "taken_at" in m for m in self.metas])[self.z["demo"]]
         if early_turns == 0:
@@ -205,11 +230,12 @@ class Demos(torch.utils.data.Dataset):
         before[self.z["first"][:-1][np.diff(self.z["first"]) > 0]] = 0
         self.turning = np.flatnonzero(now[self.steps])                                             # numbers of examples
         self.beginning = np.flatnonzero((now & (before < 0.05))[self.steps])                       # it has not begun to turn yet
+        self.fixing = np.flatnonzero(self.z["fixing"][self.steps])
         self.different = len(self.steps)
         one, turning = self.steps, self.steps[self.turning]
         early = turning[~above[turning]] if early_turns is not None else turning[:0]
         late = turning[above[turning]] if early_turns is not None else turning
-        often = [np.tile(late, turns - 1), np.tile(early, max(0, (early_turns or 1) - 1))]
+        often = [np.tile(late, turns - 1), np.tile(early, max(0, (early_turns or 1) - 1)), np.tile(self.steps[self.fixing], fixes - 1)]
         for n, a, b in zip(repeat, self.begins, self.begins[1:]):
             often.append(np.tile(one[(self.picture[one] >= a) & (self.picture[one] < b)], n - 1))
         self.steps = np.concatenate([one, *often])
@@ -290,7 +316,7 @@ class Demos(torch.utils.data.Dataset):
             hand_pos=z["hand_pos"][t], hand_rot=z["hand_rot"][t], grip=np.float32(z["grip"][t]),
             scene_K=z["scene_cam_K"][d], scene_pos=z["scene_cam_pos"][d], scene_rot=z["scene_cam_rot"][d],
             wrist_K=z["wrist_cam_K"][d], wrist_pos=z["wrist_cam_pos"][t], wrist_rot=z["wrist_cam_rot"][t],
-            points=np.stack([z["target_pos"][t], z["dest_pos"][t]]), actions=actions, valid=valid, turn=z["turn"][t])
+            points=np.stack([z["target_pos"][t], z["dest_pos"][t]]), actions=actions, valid=valid, turn=z["turn"][t], aim=z["aim"][t])
 
     def action_scale(self):
         """Mean and spread of the actions. Hardly used directions are not blown up; the grip stays -1 / 1."""

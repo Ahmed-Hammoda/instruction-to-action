@@ -32,9 +32,25 @@ class Expert:
         self.free = False             # True while the hand moves with nothing close to it
         self.learn = True             # False while it does something wrong on purpose
         self.way = way                # another number: other choices where there is more than one, for a new try with the same scene
+        self.mistakes = 0             # jobs and skills: so many things it will still do wrong on purpose and then repair
+        self.repaired = []            # what it did wrong
+        self.beside = 0.0             # chance to arrive a little beside the hole, button or lever, and to go sideways before it goes down
+        self.fixes = []               # (first, last) steps of these ways back
         self.wrong = []               # (first, last) steps that turned out to be wrong; not meant to be learned
 
     stuck = Stuck
+
+    def oops(self, *ways) -> str:
+        """"" or the mistake to make now."""
+        if self.mistakes < 1 or self.rng.random() < 0.45:
+            return ""
+        self.mistakes -= 1
+        self.repaired.append(str(self.rng.choice(ways)))
+        return self.repaired[-1]
+
+    def aside(self) -> bool:
+        """Arrive beside the place now?"""
+        return bool(self.beside and self.rng.random() < self.beside)
 
     def forget(self, begin: int):
         """What was done since step `begin` was a mistake."""

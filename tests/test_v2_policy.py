@@ -9,9 +9,9 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from ita_policy import SIZES, Policy, PolicyConfig  # noqa: E402
-from ita_policy.agent import CLOSE, LOOK, cut_out, part_to_do  # noqa: E402
+from ita_policy.agent import CLOSE, FINE, FINE_AT, LOOK, Agent, cut_out, part_to_do  # noqa: E402
 from ita_policy.change import loose_camera, shift_and_zoom  # noqa: E402
-from ita_policy.data import Demos, Order, long_waits, missing_turn, pack, valid_steps  # noqa: E402
+from ita_policy.data import Demos, Order, long_waits, missing_turn, next_point, pack, valid_steps  # noqa: E402
 from ita_policy.encoders import TEXT_WIDTH, VISION_WIDTH  # noqa: E402
 from ita_policy.held_out import HELD_OUT, choose_words  # noqa: E402
 from ita_policy.heads import miss  # noqa: E402
@@ -27,7 +27,7 @@ def fake(n=4, vision=1):
     o = dict(scene=torch.randn(n, 80, VISION_WIDTH * vision), wrist=torch.randn(n, 80, VISION_WIDTH * vision),
              scene_ray=torch.randn(n, 80, 6), wrist_ray=torch.randn(n, 80, 6), words=torch.randn(n, 9, TEXT_WIDTH),
              keep=keep, state=torch.randn(n, 10), past=torch.randn(n, len(BACK), 4), close=torch.randn(n, 80, VISION_WIDTH * vision),
-             close_ray=torch.randn(n, 80, 6))
+             close_ray=torch.randn(n, 80, 6), fine=torch.randn(n, 80, VISION_WIDTH * vision), fine_ray=torch.randn(n, 80, 6))
     return o, torch.rand(n, 16, 7) * 2 - 1, torch.ones(n, 16, dtype=torch.bool), torch.randn(n, 2, 3)
 
 
@@ -189,6 +189,21 @@ def test_turns_far_away_are_left_out_and_begins_are_found(tmp_path):
     assert count[:12].tolist() == [5] * 9 + [1] * 3 and count[12:24].tolist() == [2] * 9 + [1] * 3 and (count[24:] == count[:24] + 2).all()
 
 
+def test_the_way_back_over_the_place_comes_more_often(tmp_path):
+    """meta "fixes" counts the steps of the demo itself, also when long waits are left out."""
+    N, metas = 24, [dict(seed=1, format=9, fixes=[[9, 11]]), dict(seed=2, format=9, fixes=[[1, 3], [8, 9]])]
+    act, learn = np.full((N, 7), 0.1), np.ones(N, bool)
+    act[:8], learn[12:13] = 0, False                                                                    # the first one waits 8 steps
+    (tmp_path / "pictures.bin").write_bytes(b"x")
+    np.savez(tmp_path / "steps.npz", hand_rot=np.tile(np.eye(3), (N, 1, 1)), action=act, grip=np.zeros(N), learn=learn, pushed=np.zeros(N, bool),
+             start=np.zeros(2 * N + 1, int), first=np.array([0, 12, 24]), demo=np.repeat([0, 1], 12), metas=json.dumps(metas),
+             **{k: np.zeros((N, 3)) for k in ("hand_pos", "target_pos", "dest_pos", "wrist_cam_pos")}, wrist_cam_rot=np.zeros((N, 3, 3)))
+    d, often = Demos(tmp_path, "all"), Demos(tmp_path, "all", fixes=5)
+    assert d.picture[d.steps[d.fixing]].tolist() == [9, 10, 13, 14, 20] and len(d) == N - 3 - 1
+    count = np.bincount(often.picture[often.steps], minlength=N)
+    assert (count[[9, 10, 13, 14, 20]] == 5).all() and count.sum() == len(d) + 5 * 4
+
+
 def test_questions_about_other_objects(tmp_path):
     """Three demos on tables with apple, egg and plate; one of them has saved the way of all objects."""
     import json
@@ -304,7 +319,7 @@ def test_two_packed_folders_are_like_one(tmp_path):
     alone = Demos(folders[1], "all")
     for i in (0, 5, 11):
         for k, v in alone[i].items():
-            assert k == "command" or np.array_equal(np.asarray(v), np.asarray(d[12 + i][k])), k
+            assert k == "command" or np.array_equal(np.asarray(v), np.asarray(d[12 + i][k]), equal_nan=True), k
         assert abs(int(d[12 + i]["scene"][1].float().mean()) - 10 * i) < 4 and d[12 + i]["wrist"][2].float().mean() > 190
 
 
@@ -469,3 +484,67 @@ def test_left_out_combinations():
     assert not set(known) & set(HELD_OUT) and {k[2] for k in known} == {"", "in", "on", "next to"}
     assert {k[0] for k in known if k[2]} == can                    # every object is still carried somewhere
     assert {choose_words(rng, words, can, "new") for _ in range(2000)} == set(HELD_OUT)
+
+
+def test_the_fine_look_is_a_part_of_the_close_one_with_the_same_directions():
+    """What a pixel of the cut shows must lie in the same direction as in the whole picture."""
+    pytest.importorskip("mujoco")
+    from ita_sim.arms import ARMS
+    assert {tuple(a.look) for a in ARMS.values()} == set(FINE_AT)
+    agent = Agent.__new__(Agent)
+    policy = Policy(PolicyConfig(**SMALL, head="mixture", close=True, fine=True))
+    agent.policy, agent.device, agent.close, agent.fine, agent.amp = policy, "cpu", True, True, nullcontext()
+    agent.eyes = lambda x: x.float().mean(1).flatten(1)[:, :1].expand(-1, 80)[..., None]          # its first pixel
+    agent.reader = lambda c, apart: (torch.zeros(len(c), 1, TEXT_WIDTH), torch.ones(len(c), 1, dtype=torch.bool))
+    look = torch.tensor(list(FINE_AT))
+    K = torch.tensor([[200.0, 0, 160], [0, 200, 120], [0, 0, 1]]).expand(2, 3, 3)
+    where = torch.arange(240 * 320).reshape(240, 320).expand(2, 3, 240, 320)
+    b = dict(scene=where, wrist=where, look=look, past=torch.zeros(2, len(BACK), 4), command=["a", "b"], hand_pos=torch.zeros(2, 3), hand_rot=torch.eye(3).expand(2, 3, 3), grip=torch.zeros(2),
+             **{f"{c}_{k}": v for c in ("scene", "wrist") for k, v in dict(K=K, pos=torch.zeros(2, 3), rot=torch.eye(3).expand(2, 3, 3)).items()})
+    o, _ = agent.prepare(b)
+    for i, corner in enumerate(FINE_AT.values()):
+        assert o["fine"][i, 0, 0] == corner[0] * 320 + corner[1]
+        assert look[i][0] <= corner[0] and corner[0] + FINE[0] <= look[i][0] + CLOSE[0] and look[i][1] <= corner[1] and corner[1] + FINE[1] <= look[i][1] + CLOSE[1]
+        row, col = corner[0] + FINE[0] / 16, corner[1] + FINE[1] / 20                                 # the middle of the first point
+        d = torch.nn.functional.normalize(torch.tensor([(col - 160) / 200, -(row - 120) / 200, -1.0]), dim=0)
+        assert torch.allclose(o["fine_ray"][i, 0, 3:], d, atol=1e-5)
+
+
+def test_training_goes_on_with_a_fine_look(tmp_path):
+    """It starts from a policy without it. The new look then counts like one more close look, and it is used."""
+    c = PolicyConfig(**SMALL, head="mixture", close=True)
+    old = Policy(c)
+    torch.save(dict(policy=old.state_for_file()), tmp_path / "old.pt")
+    a = type("A", (), dict(steps=10, lr=1e-3, decay=0.0, ema=0.9, seed=0))
+    x = Learner(PolicyConfig(**SMALL, head="mixture", close=True, fine=True), tmp_path / "new", (torch.zeros(7), torch.ones(7)), a, "cpu", tmp_path / "old.pt")
+    assert torch.equal(x.net.kind_fine, x.net.kind_close) and torch.equal(x.net.see[1].weight, old.see[1].weight)
+    o, *_ = fake()
+    p = x.ema.eval()
+    assert not torch.allclose(p.act(o)[0], p.act(dict(o, fine=o["fine"] + 1))[0])
+
+
+def test_the_next_point_is_where_the_fingers_move():
+    z = [9, 5, 2, 2, 6, 9, 4, 3, 3, 8, 8, 9, 3, 7, 9, 9]                                         # one job, then a button, then only up
+    pos = np.c_[np.arange(16), np.zeros(16), z].astype(np.float32) / 10
+    shut = np.array([0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1], bool)
+    demo, learn = np.array([0] * 11 + [1] * 3 + [2] * 2), np.ones(16, bool)
+    a = next_point(pos, shut, learn, demo)
+    assert np.allclose(a[:3], pos[3]) and np.allclose(a[3:8], pos[8])                             # closes at 3, opens at 8
+    assert np.isnan(a[8:11]).all() and np.allclose(a[11], pos[12]) and np.isnan(a[12:]).all()     # the button at 12
+    learn[7:9] = False                                                                            # it lets go there by mistake
+    a = next_point(pos, shut, learn, demo)
+    assert np.allclose(a[:3], pos[3]) and np.isnan(a[3:8]).all()
+
+
+def test_the_policy_learns_where_the_fingers_move_next():
+    c = PolicyConfig(**SMALL, head="mixture", memory=True, close=True, fine=True, turn=True, finish=True, aim=True)
+    net = Policy(c)
+    o, actions, valid, points = fake()
+    aim = torch.randn(4, 3) * 0.3
+    aim[3] = float("nan")
+    opt = torch.optim.Adam(net.parameters(), 1e-3)
+    for _ in range(500):
+        loss = net.losses(o, actions, valid, points, torch.zeros(4), torch.tensor([1.0, 0, 0, 1]), aim=aim)
+        opt.zero_grad(), loss["loss"].backward(), opt.step()
+    found = net.eval().encode(o)
+    assert loss["loss"].isfinite() and (found[5] - aim)[:3].abs().max() < 0.1 and ((found[4] > 0) == torch.tensor([True, False, False, True])).all()

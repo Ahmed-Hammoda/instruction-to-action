@@ -2835,6 +2835,9 @@ The trial above would give only about 180 demos per new kind of object as the on
 | 185,000 | 97.4 (99.0) % | 93.1 (96.0) % | 1.8 (1.2) cm | 0.0245 (0.0253) | 97.6 (97.9) % | 94.7 / 99.6 % | 87.2 (88.3) % | 73.1 (77.4) % |
 | 190,000 | 97.5 (99.1) % | 93.3 (96.1) % | 1.8 (1.2) cm | 0.0245 (0.0253) | 97.6 (97.8) % | 94.7 / 99.6 % | 87.1 (88.6) % | 73.1 (77.7) % |
 | 195,000 | 97.4 (99.1) % | 93.3 (96.0) % | 1.8 (1.2) cm | 0.0245 (0.0254) | 97.6 (97.8) % | 94.7 / 99.5 % | 86.7 (88.4) % | 72.9 (77.4) % |
+| 200,000 | 97.3 (99.1) % | 93.2 (96.1) % | 1.8 (1.2) cm | 0.0245 (0.0255) | 97.6 (97.8) % | 94.7 / 99.5 % | 87.1 (88.7) % | 73.0 (77.2) % |
+
+**Finished 30 December, 18:39 UTC:** 200,000 steps in 55 hours 26 minutes, one start, no stop (46 hours were planned; another user shared the GPU). The whole error in new rooms was lowest at 185,000 (0.1077, saved as `best.pt`; 200,000: 0.1084) and nearly flat since 145,000. All versions are also in `/i2a/a.hamouda/v3_models`.
 
 **Watch point at step 65,000: the turning angle (29 December).** Its error on the training demos still falls (0.0414 at step 40,000, 0.0362 at 50,000, 0.0298 at 65,000), but on the check demos it stands still:
 new rooms 0.0410, 0.0421, 0.0435; training rooms 0.0427, 0.0435, 0.0423. Angle right in new rooms 76.1, 75.5, 75.2, 75.0 % (50,000 to 65,000). So this part may begin to learn its demos by heart. The whole error in new rooms
@@ -2901,3 +2904,185 @@ Early test while the training still runs, asked by the user to find problems now
 - Yes, for the jobs and moves; the single tasks were already as good as the teacher. So the training goes on to the end.
 - More training did nothing for two jobs: fill the rack 0/15 both times, feed the belt 2/15 both times. Pin 10/18 to 6/18 and battery 7/15 to 5/15 went down, but these are few tasks.
 - Turns of 30 degrees or more: 184/213 and 185/213. The falling angle number of the checks does not show up when the robot drives.
+
+**The finished model: steps 150,000 and 200,000 on the same 1,018 questions (30 December):**
+
+| | 75,000 | 110,000 | 150,000 | **200,000** | Teacher |
+|---|---|---|---|---|---|
+| All | 69.9 % | 73.9 % | 74.4 % | **777 = 76.3 %** | 93.2 % |
+| Single tasks (598) | 86.3 | 87.0 | 88.5 | **90.6** | 91.0 |
+| Basics, new rooms (168) | 92.3 | 90.5 | 94.0 | **94.0** | 90.5 |
+| New combinations (84) | 90.5 | 92.9 | 83.3 | **91.7** | 90.5 |
+| New objects (60) | 65.0 | 70.0 | 76.7 | **76.7** | 88.3 |
+| Open, close, press (104) | 63.5 | 74.0 | 64.4 | **72.1** | 92.3 |
+| Whole jobs, both wordings (287) | 39.4 | 46.7 | 49.1 | **49.1** | 97.6 |
+| Says itself when done (53) | 66.0 | 69.8 | 75.5 | **77.4** | 100 |
+| Turn of 30 degrees or more (213) | 86.4 | 86.9 | 85.9 | **91.1** | 89.2 |
+| Trained tasks, moves and jobs (545), target 85 % | 68.6 | 72.8 | 72.5 | **76.0** (72.2 to 79.4) | 93.4 |
+| Never trained (102), target 70 % | 74.5 | 78.4 | 78.4 | **83.3** (74.9 to 89.3) | 89.2 |
+
+- **200,000 is the best version.** Against 110,000: 98 tasks solved only by it, 73 only by the older one (p = 0.07); single tasks 49 to 27 (p = 0.015). Against 75,000: 119 to 54.
+- **Single tasks are as good as the teacher** (542 and 544 of 598), also with big turns, although the angle number of the training checks fell to 73 %.
+- **The jobs stopped getting better:** 134, 141, 141 of 287. Still weak: rack 0/15, tester 2/10, kit 2/18, belt 5/15, battery 5/15, button 6/18, stack 8/18. Good now: pack 18/18, sort 17/18, toolbox and opening the machine 15/15, pin 12/18.
+- Arms: CRX-5iA 81.2 %, iiwa 77.3, xArm7 76.7, SO-101 74.6 (its teacher 76.8), Franka 73.9, UR5e 73.9.
+- The big test was not started: trained tasks are below the 80 % that were agreed for it.
+
+**Why the jobs fail: 394 job and move tasks filmed and measured (30 December).** Finished model (step 200,000) and teacher on the same tasks as the small test, all groups `jobs`, `job_words`, `moves` (391 with a scene). Every step was saved, and every grasp and release was compared with the exact place of the parts.
+
+First time that the part is let go at its place:
+
+| Job | Solved | Beside the place (25 / 50 / 75 %) | Allowed | Inside | Later grasps that lift |
+|---|---|---|---|---|---|
+| Rack | 1/20 | 2.2 / 3.2 / 3.7 cm | 1.0 cm | 0/20 | 22/268 |
+| Battery (new one) | 4/20 | 0.7 / 1.0 / 1.7 cm | 1.2 cm | 11/19 | 12/159 |
+| Pin | 15/24 | 0.5 / 1.5 / 2.5 cm | 1.2 cm | 11/23 | 18/77 |
+| Kit | 6/24 | 0.8 / 1.3 / 3.1 cm | 3.0 cm | 16/23 | 48/214 |
+
+The teacher is 0.0 cm beside it at rack, battery and pin, and 0.8 cm at the kit.
+
+- **The first grasp works:** 140 of 151 in rack, pin, battery, kit, stack and tester. The second lifts 58 of 117, the sixth 14 of 101.
+- **No way back after a mistake:** when the first placing was outside, 1 of 20 racks, 1 of 7 kits, 0 of 8 batteries and 4 of 12 pins were still solved. In 702 of 1,720 grasps the part was already lying or leaning; 48 of these lifted it.
+- **The demos do not show it:** 54 of 34,991 job demos have a slip and a second try (rack, battery, pin, belt, button, valve: none). Of the single tasks 24,576 have a mistake on purpose. The teacher itself gives up when a part lies on its side (`cases.take`).
+- **Button (8/24):** in 10 of 16 failures no button was pressed at all, mostly because the hand stays 2 to 3 cm above it; 6 pressed a wrong one first. Blue was asked in 10 of the 16 failures, and only 229 of 1,694 button demos ask for blue.
+- **Valve (28/48):** the hand stays above the lever and hardly touches it. SO-101 1/8, UR5e 8/8.
+- **Possible reason for the missing centimetres (not proven):** every picture reaches the model as 8 x 10 points, also the closer look at the fingers.
+
+**Looking again after fewer actions, no training, same 391 tasks:** 8 actions 218 (216 in the first run), **4 actions 238**, 2 actions 228. 4 against 8: 53 tasks only solved by 4, 33 only by 8 (p = 0.04; two settings were tried, so this is weak evidence). Belt 8 to 13, start the machine 6 to 10, but rack 1, 0, 0. So looking more often helps a little and does not solve the rack.
+
+Files: server `/i2a/a.hamouda/v3_test` (`film200`, `filmT`, `again4`, `again2`, `ev200.json`, `evT.json`).
+
+**General skills and repaired mistakes: new code and its checks (31 December).** Goal: learn the skill, not one object with one fixture.
+
+- `ita_sim/skills.py`: insert (any object into a holder with a fitting hole), peg (parts with a hole on a peg), press (panels with 1 to 5 buttons in 7 colours), turn (valves of any size), stand (stand a lying object up). Every holder, peg, panel and valve is made anew from a number.
+- Eleven pairs of object and skill are never in a demo (insert: candle, soda can, salt shaker, flashlight, lighter, thermos, medicine box, toy car, golf ball, compass; peg: tape roll). They test if the skill itself was learned.
+- The teacher now makes mistakes on purpose in jobs (bad grasp, part put on the rim, part dropped beside, finger stays above the button or lever) and repairs them. The wrong steps are not learned, only the way back.
+- Teacher without mistakes: insert 32/36, peg 36/36, press 35/36, turn 36/36, stand 14/30 (iiwa 0/6, now left out there). With mistakes: insert 27/30, peg 27/30, press 30/30, turn 30/30, rack 14/15, battery 14/15, kit 16/18, stack 14/18, button 18/18, valve 17/18.
+- **The test did not change:** 648 exam questions built with the old and the new code give exactly the same scenes and sentences.
+- All unit tests of the simulator, the exam and the policy pass on the server, with new ones for skills, mistakes, exact replay and the finer look.
+- Where the target is in the hand camera: on the five big arms the hole is about 10 pixels above the finger tips, 1.3 mm per pixel. In the close cut one patch of the encoder is about 10 mm, and one point of the model 20 mm. The rack allows 10 mm.
+- New option `fine`: a second cut (60 x 80 pixels) at exactly this place, twice as large as the close one. It costs 80 more points and no new layers.
+- **Trial (running):** 5,000 new demos (about 60 % skills, 40 % weak jobs, a good third with a repaired mistake). Two trainings of 12,000 steps from step 200,000 on the same batches, new demos about 23 % of the examples. A: only the new demos. B: also `fine`. Then the same 1,018 questions as before and about 900 skill questions for each.
+
+**Demos of the trial and the present model on the skills (31 December).**
+
+- 5,000 demos in 49 minutes (93 % of the seeds are clean, all 5,000 pass the check), 300 more from check rooms. 2,312 of the 5,000 show one or two repaired mistakes. About 830 demos per arm.
+- The finished model (step 200,000), which never saw these places, on 1,000 skill questions in check rooms:
+
+| Skill | Objects used for it in the new demos | Objects never used for it |
+|---|---|---|
+| Insert | 60/150 = 40 % | 58/150 = 39 % |
+| Peg | 40/150 = 27 % | 68/150 = 45 % (only the tape roll) |
+| Press | 59/150 = 39 % | |
+| Turn | 84/150 = 56 % | |
+| Stand up | 5/100 = 5 % | |
+| All | 248/700 = 35.4 % | 126/300 = 42.0 % |
+
+- For this model both columns are equally new. The second one only gets its meaning after the training: it must rise as much as the first one, if the skill is learned and not the objects.
+- **The teacher on the same 1,000 skill questions:** turn 145/150, insert 138/150 and 139/150 with the kept objects, press 148/150, peg 142/150 and 150/150, stand 54/100. So all skills except standing up are possible in nearly every scene, and the gap is the model's.
+
+**Result of the trial: the skills improve, the hard jobs do not (31 December).** Both trainings: 12,000 steps from step 200,000, 7 hours side by side. A: 5,000 new demos added. B: the same and the `fine` look. Same questions for all three.
+
+| | Step 200,000 | A | B | Only old / only A solved |
+|---|---|---|---|---|
+| **Skills, all (1,000)** | 37.4 % | **53.2 %** | 52.6 % | 91 / 249 (p < 0.001) |
+| Objects shown with the skill (700) | 35.4 | 48.6 | 46.6 | 54 / 146 |
+| **Objects never shown with the skill (300)** | 42.0 | **64.0** | 66.7 | 37 / 103 (p < 0.001) |
+| Insert, both (300) | 39.3 | 46.7 | 50.3 | 36 / 58 (p = 0.03) |
+| Peg, both (300) | 36.0 | 69.3 | 66.7 | 28 / 128 |
+| Turn (150) | 56.0 | 78.0 | 66.7 | 13 / 46 |
+| Press (150) | 39.3 | 42.0 | 46.0 | 11 / 15 (chance) |
+| Stand (100) | 5.0 | 4.0 | 6.0 | chance |
+| **Small test, all (1,018)** | 76.3 | 75.8 | 74.7 | 76 / 71 (chance) |
+| Trained tasks, moves and jobs (545) | 76.0 | 74.5 | 74.7 | 46 / 38 (chance) |
+| Never trained (102) | 83.3 | 82.4 | 77.5 | 6 / 5 (chance) |
+| Single tasks (598) | 90.6 | 89.3 | 87.8 | 30 / 22 (chance) |
+| Jobs and moves (391) | 55.2 | 57.3 | 55.8 | 38 / 46 (chance) |
+
+- **The skills carry over to other objects:** with objects that no demo shows with this skill the score rises as much as with the others (insert 39 to 47 % in both groups; peg: only the tape roll, 45 to 81 %).
+- **B is not better than A** (skills 114 to 108, small test 79 to 67; both chance). The rough picture is not the main reason. The `fine` look stays off.
+- **The target (trained tasks above 88 %) did not move.** Rack 0, 1, 1 of 20; tester 2, 0, 0 of 15; battery 6, 3, 3 of 20; button 8, 8, 10 of 24. Perhaps better: stack 10 to 16 of 24, kit 3 to 8, close the valve 14 to 18. Perhaps worse: pack 21 to 17, sort 22 to 18 (single jobs have few tasks, none of this is certain).
+- **Model A filmed on the 391 job tasks and measured:** the first placing is as far off as before (rack 3.2 to 2.7 cm, battery 1.0 and 1.0, pin 1.5 to 1.2, kit 1.3 to 2.5). Parts that already lie are picked up more often (48 of 702 to 95 of 589; battery, later grasps that lift: 12 of 159 to 60 of 142), but when the first placing was bad, rack, battery and kit were still never finished (0 of 34).
+- **Likely cause, found in the code:** the policy learns two points, the object and "the place". For full jobs the second one is not where the part must go. Distance between this point and where the teacher lets go for the last time (median): rack 8 cm, battery 31 (it is the tray for the old battery), belt 80, kit 6, tester 5.5. Pin, stack, holder and peg: 0.1 to 1.1. The tight jobs with a wrong point are the weakest ones. It is not the only reason: at the pin the point is right and the placing is still 1.2 cm off.
+- **New option `aim`:** the policy also learns the exact place of the hand where the fingers close or open next (for buttons and valves the lowest place). It is computed from the demos, so all 125,000 can be used without new ones. Known for 83 % of the learned steps of the new demos. Tested, not trained yet.
+
+**Training C (`aim`, the exact point) does not help either (31 December).** Same start, demos and settings as A, 12,000 steps. Killed once by the system (server memory full, another user's job and maybe my own measurement) and continued from step 7,000.
+
+| | Step 200,000 | A | C | Only A / only C solved |
+|---|---|---|---|---|
+| Skills, all (1,000) | 37.4 % | 53.2 % | 52.0 % | 123 / 111 (chance) |
+| Objects never shown with the skill (300) | 42.0 | 64.0 | 62.3 | 42 / 37 (chance) |
+| Turn (150) | 56.0 | 78.0 | 62.0 | 34 / 10 (p < 0.001, C worse) |
+| Small test, all (1,018) | 76.3 | 75.8 | 75.0 | 76 / 68 (chance) |
+| Trained tasks, moves and jobs (545) | 76.0 | 74.5 | 74.7 | 38 / 39 (chance) |
+| Jobs and moves (391) | 55.2 | 57.3 | 55.8 | 43 / 37 (chance) |
+
+First placing in the films: rack 2.5 cm beside the hole (A 2.7), 1 of 20 inside. Rack 0/20, battery 2/20. So "the taught point is wrong" was not the main cause.
+
+**The cause, tested directly.** The teacher holds the part above the hole (rack, battery, holder, peg), then the hand is moved to one side and the policy drives until it lets go. Check rooms, 332 runs per model:
+
+| Hand moved to the side by | A lets go beside the hole (median) | Within 1 cm | C lets go | C's own exact point is wrong by |
+|---|---|---|---|---|
+| 0 cm | 0.6 cm | 93 % | 0.6 cm | 0.5 cm |
+| 1 cm | 1.1 | 45 % | 1.2 | 0.7 |
+| 2 cm | 2.0 | 10 % | 2.0 | 0.7 |
+| 3.5 cm | 3.3 | 4 % | 3.3 | 1.6 |
+
+- **The policy does not correct a sideways error above the hole at all** (corrected share at 2 cm: median -2 %). It goes down where it is and lets go after about 10 steps.
+- **It can see the error:** C's own point is 0.7 cm from the right place when the hand is 2 cm beside it. So neither the eyes nor the size of the model are the limit here, the movement is.
+- **Why:** in the job demos the hand is never pushed off its path while it brings a part to its place (`cases.put` never sets `free`). The teacher is always exactly above the hole before it goes down, so no demo shows "beside the hole, first go sideways". The repaired mistakes only begin after the part has touched something or has fallen.
+- **Next, not started:** the teacher gets the hand moved 0.5 to 4 cm aside just before it goes down, at several heights, and corrects it; these steps are learned. The same for buttons and levers. Also to try without training: C's own exact point pulls the hand sideways before it goes down.
+
+**Training D (the hand goes sideways first), started 31 December.** The teacher can now arrive 0.5 to 4 cm beside the hole, button or lever, at any height above it, and then goes sideways over it before it goes down. The hand comes straight to the wrong point (this part is not learned), so its past path does not tell where the hole is; the policy has to look. The way back is slow (3 steps, up to 7).
+
+- Teacher with the new move 366 of 378, without it 365 of 378 (11 skills and jobs, six arms). First 140 demos: 97 % of the seeds clean, a way back at 0.9 places per demo, 3.5 % of all steps.
+- 5,000 new demos (`--beside`: more holders, pegs, racks and batteries; the hand arrives beside the place at 75 % of the places; 30 % also with another repaired mistake) and 200 check demos from rooms that are never trained.
+- Training like A (same start, 12,000 steps, same settings), with the 5,000 old and the 5,000 new skill demos (8 times each); the few steps of the way back come 60 times more (`--fixes`). New measurement `back_follow`: 0 it does not go back over the place, 1 as far as the teacher.
+- Then first the direct test (hand moved beside the hole), then the same small test and skills test.
+
+**Training D, results (31 December).** 12,000 steps without a stop, 126,883 demos. `back_follow` in new rooms: 0.65, 0.77, 0.82, 0.83, 0.84, 0.86 (steps 2,000 to 12,000).
+
+Direct test (hand starts beside the hole, 332 runs, same questions). Share let go within 1 cm:
+
+| Hand starts beside by | A | D | D, arm stands still first | D, looks again after 4 actions |
+|---|---|---|---|---|
+| 0 cm | 93 % | 94 % | 82 % | 93 % |
+| 1 cm | 45 | 67 | 67 | 65 |
+| 2 cm | 10 | 29 | 46 | 41 |
+| 3.5 cm | 4 | 22 | 35 | 48 |
+
+- The policy now goes back towards the place, but only a part of the way. One reason: the arm lags about 1 cm behind its command, so at the first look the error seems smaller than it will be.
+- The rack does not change (3.5 cm: lets go 3.3 cm beside), although the new demos hold 683 ways back at the rack. In the pictures the fingers cover the hole and the tube hides its lower end; the teacher also picks one of several free holes by a rule that nobody can see. Not proven.
+
+| Same questions | Step 200,000 | A | D | Only A / only D solved |
+|---|---|---|---|---|
+| Skills, all (1,000) | 37.4 % | 53.2 % | **60.4 %** | 91 / 163 (p < 0.001) |
+| Objects never shown with the skill (300) | 42.0 | 64.0 | **76.3** | 25 / 62 (p < 0.001) |
+| Insert (150) / never shown (150) | 40.0 / 38.7 | 46.7 / 46.7 | 56.0 / 60.7 | |
+| Peg (150) / never shown (150) | 26.7 / 45.3 | 57.3 / 81.3 | 72.7 / 92.0 | |
+| Turn (150) | 56.0 | 78.0 | 76.7 | 19 / 17 (chance) |
+| Press (150) | 39.3 | 42.0 | 42.7 | 18 / 19 (chance) |
+| Stand (100) | 5.0 | 4.0 | 3.0 | chance |
+| Small test, all (1,018) | 76.3 | 75.8 | 76.5 | 72 / 79 (chance) |
+| Trained tasks, moves and jobs (545) | 76.0 | 74.5 | 75.2 | 42 / 46 (chance) |
+| Never trained (102) | 83.3 | 82.4 | 82.4 | 4 / 4 (chance) |
+| Single tasks (598) | 90.6 | 89.3 | 89.5 | 22 / 23 (chance) |
+| Jobs and moves (391) | 55.2 | 57.3 | 58.3 | 44 / 48 (chance) |
+
+- Jobs: stack 10, 16, 18 of 24; pin 16, 14, 21 of 24; rack 0, 1, 0 of 20; button 8, 8, 8 of 24.
+- D had twice as many skill demos as A (10,000), so the part of the sideways correction alone is not known.
+
+**Buttons: the hand turns back up too early (measured, 60 questions in check rooms, 130 steps each).** Pressed 27. In 17 of the 33 failures the hand is above the right button, goes down, turns 1 to 6 cm above it, and repeats this 4 or 5 times until the time is over. 7 stand beside it, 6 pressed a wrong one first, 3 pressed the right one but failed. Looking again after 4 actions: 28 of 60, no help. Probable reason: the teacher goes up at the very moment the simulator says "pressed", which cannot be seen, so the policy learns "a few steps down, then up". Idea: the teacher presses deeper and holds for a few steps.
+
+**The same model D, looking again after 4 of its 16 actions instead of 8 (1 January 2027, no training).** Same questions:
+
+| | Step 200,000 (8) | D (8) | D (4) |
+|---|---|---|---|
+| Jobs and moves (391) | 55.2 % | 58.3 % | **62.9 %** (against step 200,000: 26 / 56, p = 0.001; against D: 30 / 48, p = 0.05) |
+| Small test, all (1,018) | 76.3 | 76.5 | 78.1 (chance) |
+| Trained tasks (545) | 76.0 | 75.2 | 78.0 (chance) |
+| Never trained (102) | 83.3 | 82.4 | 80.4 (chance) |
+| Single tasks (598) | 90.6 | 89.5 | 88.8 (chance) |
+
+Jobs: battery 6, 6, 11 of 20; pin 16, 21, 22 of 24; close the machine 14, 15, 19 of 20; test a part 2, 1, 6 of 15; rack 0, 0, 0 of 20; button 8, 8, 9 of 24.
+
+Skills test with the same setting: all 1,000 questions 37.4 % (step 200,000), 60.4 (D, 8), **63.7** (D, 4; against D: 69 / 102, p = 0.01). Objects never shown with the skill (300): 42.0, 76.3, **83.3** (11 / 32, p = 0.002); insert 71.3, peg 95.3. Press 42.0 and stand 3.0 do not change. So D with 4 actions is the best version for skills and jobs.

@@ -62,7 +62,7 @@ def test_new_objects_are_really_new():
 
 def test_all_kinds_together():
     from ita_policy.encoders import take_apart
-    lists = [set(x) for x in (assets.KINDS, assets.NEW_KINDS, assets.WORK_KINDS, assets.FIXTURES, assets.LIB_KINDS)]
+    lists = [set(x) for x in (assets.KINDS, assets.NEW_KINDS, assets.WORK_KINDS, assets.FIXTURES, assets.LIB_KINDS, assets.PLACES)]
     assert len(set.union(*lists)) == sum(map(len, lists)) == len(assets.ALL_KINDS)      # every word means one kind
     named = {w for g in assets.ALIKE for w in g}
     assert named <= set(assets.ALL_KINDS) and set(assets.HIDDEN) <= set(assets.LIB_KINDS)
@@ -678,3 +678,70 @@ def test_full_mix_of_the_generator():
     rows = [recipe_full(s, ("franka", "so101")) for s in range(4000)]
     assert abs(np.mean([r[1]["case"] for r in rows]) - FULL["case"]) < 0.03 and rows[0] == rows[1]
     assert all(r[2] == "places" and r[3] for r in rows if r[1]["case"]) and not any(r[1]["case"] and r[1]["lesson"] for r in rows)
+
+
+@needs_places
+@pytest.mark.parametrize("name", ["insert", "peg", "press", "turn", "stand"])
+def test_teacher_does_every_skill_also_after_mistakes(name):
+    from ita_sim import skills
+    env = HouseEnv(EnvConfig(images=False, wide=True, stand=True, many=True, where="places", arm="ur5e"))
+    good, repaired, places = 0, 0, set()
+    for seed in range(8_200_000, 8_200_005):
+        for wrong in (0, 1):
+            env.reset_case(seed, name)
+            assert not env.task.done(env.scene) and env.task.target.word not in skills.KEPT.get(name, ())
+            ex = Expert(env, rng=np.random.default_rng(seed))
+            ex.mistakes = wrong
+            r = ex.run(actions=env.task.teach(ex))
+            good, repaired = good + r["success"], repaired + bool(r["success"] and ex.repaired)
+        if env.task.dest:
+            places.add(env.task.dest.item.name)
+            assert int(env.task.dest.item.name.rsplit("_", 1)[1]) % 2 == 0
+    assert good >= (3 if name == "stand" else 8) and len(places) == (0 if name == "stand" else 5)
+    assert repaired >= (0 if name == "stand" else 1)
+    env.close()
+
+
+@needs_places
+@pytest.mark.parametrize("name", ["insert", "rack", "button"])
+def test_a_repaired_mistake_is_saved_and_replayed(tmp_path, name):
+    from ita_sim.record import check_demo, folder, load_demo, make_demo, replay_demo
+    env = HouseEnv(EnvConfig(image_size=(96, 128), wide=True, stand=True, many=True, even=True, where="places", arm="franka"))
+    for seed in range(5300, 5320):
+        row = make_demo(env, seed, tmp_path, 0.0, case=name, tries=2, mistakes=1.0)
+        if row["saved"] and row["repaired"]:
+            break
+    d = load_demo(folder(tmp_path, seed), images=False)
+    assert row["repaired"] and 0 < d["learn"].mean() < 1 and d["learn"][-1] == 1 and not check_demo(folder(tmp_path, seed))
+    ok, far = replay_demo(HouseEnv(EnvConfig(images=False)), folder(tmp_path, seed))
+    assert ok and far < 1e-4
+
+
+@needs_places
+@pytest.mark.parametrize("name", ["insert", "rack", "press", "turn"])
+def test_the_hand_arrives_beside_the_place_and_goes_sideways_first(tmp_path, name):
+    """The wrong way there is not learned, the way sideways is; at its end the hand is at the same height and over the place."""
+    from ita_sim.record import check_demo, folder, load_demo, make_demo, replay_demo
+    env = HouseEnv(EnvConfig(image_size=(96, 128), wide=True, stand=True, many=True, even=True, where="places", arm="franka"))
+    for seed in range(5400, 5420):
+        row = make_demo(env, seed, tmp_path, 0.0, case=name, tries=2, beside=1.0)
+        if row["saved"]:
+            break
+    d = load_demo(folder(tmp_path, seed), images=False)
+    assert row["saved"] and row["fixes"] and not row["repaired"] and not check_demo(folder(tmp_path, seed))
+    for a, b in row["fixes"]:
+        way = d["hand_pos"][b] - d["hand_pos"][a]
+        assert b > a and d["learn"][a:b].all() and not d["learn"][a - 1] and d["learn"][b:b + 3].all()
+        assert 0.002 < np.linalg.norm(way[:2]) < 0.11 and (name in ("press", "turn") or abs(way[2]) < 0.012)
+    ok, far = replay_demo(HouseEnv(EnvConfig(images=False, image_size=(96, 128))), folder(tmp_path, seed))
+    assert ok and far < 1e-4
+
+
+def test_skill_mix_of_the_generator():
+    import sys
+    sys.path.insert(0, "scripts")
+    from v2_generate import BESIDE, SKILLS, recipe_skills
+    rows = [recipe_skills(s, ("franka", "so101")) for s in range(4000)]
+    assert abs(sum(BESIDE.values()) - 1) < 1e-9 and {recipe_skills(s, ("franka",), BESIDE)[1] for s in range(3000)} == set(BESIDE)
+    assert abs(sum(SKILLS.values()) - 1) < 1e-9 and rows == [recipe_skills(s, ("franka", "so101")) for s in range(4000)]
+    assert {n for a, n in rows if a == "franka"} == set(SKILLS) and not {"rack", "battery", "stand"} & {n for a, n in rows if a == "so101"}

@@ -450,6 +450,9 @@ def make(word: str, number: int, option: str = "") -> Part:
     p = Part(f"{word.replace(' ', '_')}_{number}", option)
     if word in MAKE:
         MAKE[word](p, np.random.default_rng([sorted(MAKE).index(word), number]), number)
+    elif word not in fixtures.MAKE:                                                                      # a new one for every number
+        from ita_sim import skills
+        skills.MAKE[word](p, np.random.default_rng([200 + list(skills.MAKE).index(word), number]), number)
     else:
         fixtures.MAKE[word](p, np.random.default_rng([100 + list(fixtures.MAKE).index(word), number]), number)
     return p

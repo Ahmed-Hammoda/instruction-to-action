@@ -163,7 +163,9 @@ FIXTURES = {k.word: k for k in [Kind(w, "made", kg, grasp="none", holds=h) for w
 # Real things from an open library, chosen by hand (library.json with the names of the authors; scripts/v3_get_objects.py gets them).
 LIBRARY = json.loads(Path(__file__).with_name("library.json").read_text())
 LIB_KINDS = {w: Kind(w, "library", k["kg"], small=k.get("small", False), floor=FLAT) for w, k in LIBRARY.items()}
-ALL_KINDS = {**KINDS, **NEW_KINDS, **WORK_KINDS, **FIXTURES, **LIB_KINDS}
+# Places for the general skills, made anew in every scene (skills.py).
+PLACES = {w: Kind(w, "made", kg, grasp="none", holds=h) for w, kg, h in (("holder", 1.5, "in"), ("peg", 1.5, "on"), ("panel", 1.5, ""), ("lever", 2.0, ""))}
+ALL_KINDS = {**KINDS, **NEW_KINDS, **WORK_KINDS, **FIXTURES, **LIB_KINDS, **PLACES}
 # Never in any demo, not even beside the wanted object: with these a test shows what the policy does with a kind it never saw.
 HIDDEN = ("donut", "stapler", "toy train", "wrench", "banana", "padlock", "computer mouse", "cheese", "power drill", "binoculars")
 # About 1 cm thick (keys: 7 mm): the fingers close but the scripted teacher does not get them up yet, so no task asks for them.

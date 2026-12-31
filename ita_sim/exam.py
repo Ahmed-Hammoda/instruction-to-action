@@ -14,6 +14,10 @@ same scenes. begin() builds the scene of one question. What each group asks:
     hard         the scenes of lessons.py, half of them in training rooms
     own_end      the policy must say itself when it is done
 
+Not part of the test, only when asked for (EXTRA):
+    skills       the general skills of skills.py with places that no demo has
+    kept         the same with kinds of objects that no demo has with this skill
+
 Nothing here is used for training. The split "test" is for the last test only; to choose a model take "val".
 """
 import json
@@ -24,7 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ita_sim import assets, cases, lessons, places, tasks
+from ita_sim import assets, cases, lessons, places, skills, tasks
 from ita_sim.arms import ARMS
 from ita_sim.env import EnvConfig, HouseEnv, SceneError
 
@@ -41,6 +45,7 @@ JOBS = {"pack": ("pack", "", 25), "sort": ("sort", "", 25), "fit on a pin": ("fi
 ASKED_ANEW = 4                                                     # scenes per move and job that come again in other words
 VARIANTS = ("normal", "new wording", "spelling", "other object")
 GROUPS = ("new_rooms", "known_rooms", "new_combos", "new_objects", "moves", "jobs", "job_words", "words", "hard", "own_end")
+EXTRA = ("skills", "kept")
 
 # Sentences that are in no demo (tests/test_exam.py checks that).
 SAY = {
@@ -115,6 +120,10 @@ def _cells(arm: str):
     for r in RELATIONS:
         yield "own_end", r or "pick", 10, 1
     yield "own_end", "jobs", 40, 1
+    for n in skills.can(arm):
+        yield "skills", n, 25, 1
+    for n in skills.KEPT:
+        yield "kept", n, 25, 1
 
 
 def _seed(*what) -> int:
@@ -291,6 +300,9 @@ def _build(env, q, seed, t):
         env.reset_case(seed, name, tries=4, form=form)
         if q.group == "job_words":
             env.task.command = ask_anew(cell, env.task, np.random.default_rng([q.seed, 2]))
+    elif q.group in EXTRA:
+        env.go("places")
+        env.reset_case(seed, q.cell, tries=4, form="kept" if q.group == "kept" else "")
     elif q.group == "hard":
         env.go("places" if q.k // 2 // 2 % 2 else "houses")
         lessons.begin(env, seed, lessons.plan(seed, env, q.cell), tries=6)

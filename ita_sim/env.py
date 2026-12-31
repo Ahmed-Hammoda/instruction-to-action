@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import mujoco
 import numpy as np
 
-from ita_sim import assets, bases, cases, places, tasks
+from ita_sim import assets, bases, cases, places, skills, tasks
 from ita_sim.arms import ARMS
 from ita_sim.robot import CONTROL_DT, HandController, Kinematics, SimArm, rotmat
 from ita_sim.rooms import RoomMap
@@ -14,6 +14,11 @@ from ita_sim.vary import place_camera, vary_look
 
 HOUSE_BASE = {0: "cabinet", 2: "mobile", 3: "frame", 4: "cabinet"}     # kitchen, living room, bedroom, bathroom
 PATH = 64                                # so many steps of its own way the hand remembers (4 seconds)
+
+
+def kind_of(name: str):
+    """The class of a job of cases.py or of a skill of skills.py."""
+    return cases.CASES.get(name) or skills.SKILLS[name]
 
 
 class SceneError(RuntimeError):
@@ -34,6 +39,7 @@ class EnvConfig:
     max_steps: int = 300                 # 20 seconds
     hold_steps: int = 5                  # the goal must stay true this long
     wide: bool = False                   # more different places of the camera, the stand and the hand at the start (version 3)
+    even: bool = False                   # jobs: rare colours of buttons are asked for more often (demos only)
     many: bool = False                   # all kinds of objects and more ways to say it (version 3, second part)
     stand: bool = False                  # a real base under the arm that suits the place (bases.py); False: only a thin pillar (version 2)
     where: str = "houses"                # houses, places (workplaces: factory, laboratory, hospital, ...; places.py) or all
@@ -174,7 +180,7 @@ class HouseEnv:
         mine = cases.can(self.cfg.arm)
         share = np.array([cases.SHARE[c] for c in mine])
         name = name or str(rng.choice(mine, p=share / share.sum()))
-        pool = [room] if room else cases.rooms(name, bool(self.kind.on_table), self.cfg.split)
+        pool = [room] if room else cases.rooms(kind_of(name), bool(self.kind.on_table), self.cfg.split)
         for _ in range(tries):
             why = self._try_case(rng, int(rng.choice(pool)), name, form)
             if why is None:
@@ -187,7 +193,7 @@ class HouseEnv:
         if room not in self._maps:
             self._maps[room] = RoomMap(room)
         m, kind = self._maps[room], self.kind
-        case, place, spot = cases.CASES[name](self, rng), None, None
+        case, place, spot = kind_of(name)(self, rng), None, None
         if case.line:
             place = places.BUILD[room // 100](room)
             spot = cases.line_spot(kind, place, rng)

@@ -22,7 +22,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ita_policy.held_out import HELD_OUT  # noqa: E402
-from ita_sim import EnvConfig, HouseEnv  # noqa: E402
+from ita_sim import EnvConfig, HouseEnv, cases, skills  # noqa: E402
 from ita_sim.arms import ARMS  # noqa: E402
 from ita_sim.places import place_name  # noqa: E402
 from ita_sim.record import check_demo, folder, make_demo, replay_demo  # noqa: E402
@@ -32,6 +32,11 @@ _env = None
 MIX = dict(normal=0.36, new=0.28, lesson=0.25, turn=0.11)
 # The second part (--full): real cases, and single tasks with all kinds of objects, in houses and workplaces.
 FULL = dict(case=0.40, many=0.50, lesson=0.06, turn=0.04)
+# --skills: the general skills of skills.py, and the jobs that go wrong most often. In a good third of them something is done wrong on purpose and repaired.
+SKILLS = dict(insert=0.24, peg=0.08, press=0.09, turn=0.08, stand=0.03, rack=0.11, battery=0.08, kit=0.08, button=0.05, fit=0.05, valve=0.05, stack=0.06)
+MISTAKES = 0.75
+# --beside: the same skills and jobs, but what has to go exactly into or onto something comes more often, and the hand mostly arrives beside the place.
+BESIDE = dict(insert=0.27, peg=0.14, press=0.08, turn=0.06, rack=0.16, battery=0.11, kit=0.07, fit=0.05, button=0.02, stack=0.02, machine=0.01, test=0.01)
 MORE = dict(so101=1.1)          # more tries than the other arms, because more of them fail; so all get about as many good demos
 
 
@@ -52,18 +57,33 @@ def recipe_full(seed, arms):
     return _arm(rng, arms), about, "places" if kind == "case" else where, kind in ("case", "many")
 
 
+def recipe_skills(seed, arms, mix=SKILLS):
+    """The arm and the skill or job of --skills or --beside."""
+    rng = np.random.default_rng([seed, 17])
+    arm = _arm(rng, arms)
+    mine = [n for n in mix if n in cases.can(arm) + skills.can(arm)]
+    share = np.array([mix[n] for n in mine])
+    return arm, str(rng.choice(mine, p=share / share.sum()))
+
+
 def _arm(rng, arms):
     share = np.array([MORE.get(a, 1.0) for a in arms])
     return str(rng.choice(arms, p=share / share.sum()))
 
 
-def work(seed, root, push, miss, split, late, lessons=False, arms=(), where="houses", full=False):
+def work(seed, root, push, miss, split, late, lessons=False, arms=(), where="houses", full=False, skill=False, beside=False):
     global _env
     if _env is None:
         _env = HouseEnv(EnvConfig(split=split, wide=bool(arms), stand=bool(arms), where=where))
     t = time.time()
     try:
-        if full:
+        if skill or beside:
+            arm, name = recipe_skills(seed, arms, BESIDE if beside else SKILLS)
+            _env.cfg.many = _env.cfg.even = True
+            _env.use(arm)
+            _env.go("places")
+            row = make_demo(_env, seed, root, push, case=name, tries=4, mistakes=0.3 if beside else MISTAKES, beside=0.75 if beside else 0.0)
+        elif full:
             arm, about, where, _env.cfg.many = recipe_full(seed, arms)
             _env.use(arm)
             _env.go(where)
@@ -100,7 +120,7 @@ def report(rows):
           f"{sum(r['steps'] for r in good) / len(good):.0f} steps each, "
           f"{sum(r['pushes'] > 0 for r in good)} with a push, {sum(r.get('miss', False) for r in good)} with a second try, "
           f"{sum(bool(r.get('late')) for r in good)} with a late one")
-    for k, f in (("case", lambda r: r.get("case") or "none"), ("way", lambda r: r.get("way", 0)), ("slips", lambda r: r.get("slips", 0)), ("arm", lambda r: r.get("arm", "franka")), ("new object", lambda r: r.get("new", False)), ("lesson", lambda r: r.get("lesson", "none")), ("task", lambda r: r["relation"] or "pick"), ("object", lambda r: r["target"].rsplit("_", 1)[0]),
+    for k, f in (("case", lambda r: r.get("case") or "none"), ("way", lambda r: r.get("way", 0)), ("slips", lambda r: r.get("slips", 0)), ("ways back", lambda r: len(r.get("fixes", []))), ("repaired", lambda r: "+".join(r.get("repaired", [])) or "nothing"), ("arm", lambda r: r.get("arm", "franka")), ("new object", lambda r: r.get("new", False)), ("lesson", lambda r: r.get("lesson", "none")), ("task", lambda r: r["relation"] or "pick"), ("object", lambda r: r["target"].rsplit("_", 1)[0]),
                  ("place", lambda r: place_name(r["room"])), ("base", lambda r: r.get("base") or "thin pillar"), ("room", lambda r: r["room"])):
         c = collections.Counter(f(r) for r in good)
         print(f"{k}:", ", ".join(f"{a} {b}" for a, b in sorted(c.items(), key=lambda x: -x[1])))
@@ -129,7 +149,7 @@ def generate(a, root):
                 pool = ProcessPoolExecutor(a.workers, mp_context=mp.get_context("spawn"), max_tasks_per_child=50)
             while not stop and saved + len(running) < a.demos and len(running) < 2 * a.workers:
                 if seed not in rows:
-                    running[pool.submit(work, seed, str(root), a.push, a.miss, a.split, a.late, a.lessons, a.arms, a.where, a.full)] = seed
+                    running[pool.submit(work, seed, str(root), a.push, a.miss, a.split, a.late, a.lessons, a.arms, a.where, a.full, a.skills, a.beside)] = seed
                 seed += 1
             if not running:
                 break
@@ -201,6 +221,8 @@ if __name__ == "__main__":
     p.add_argument("--arms", nargs="?", const=",".join(ARMS), default="", type=lambda s: tuple(x for x in s.split(",") if x),
                    help="version 3: these arms in turn (all when no name is given), with the mix of recipe()")
     p.add_argument("--full", action="store_true", help="with --arms: the mix of recipe_full(), with real cases and all kinds of objects")
+    p.add_argument("--skills", action="store_true", help="with --arms: the mix of recipe_skills(), general skills and hard jobs with repaired mistakes")
+    p.add_argument("--beside", action="store_true", help="with --arms: the mix BESIDE; the hand mostly arrives beside the hole, button or lever and goes sideways before it goes down")
     p.add_argument("--where", default="houses", choices=("houses", "places", "all"), help="houses, workplaces (ita_sim/places.py) or all of them")
     p.add_argument("--split", default="train", choices=("train", "val"),
                    help="val: rooms and objects that are never trained, only to check a training")

@@ -31,7 +31,9 @@ class Learner:
             if begin:
                 old = torch.load(begin, map_location="cpu", weights_only=True)["policy"]
                 left = self.net.load_state_dict(old["weights"], strict=False)
-                assert not left.unexpected_keys and {k.split(".")[0] for k in left.missing_keys} <= {"turner", "angle", "ender", "over", "roles", "runs"}, left
+                assert not left.unexpected_keys and {k.split(".")[0] for k in left.missing_keys} <= {"turner", "angle", "ender", "over", "roles", "runs", "kind_fine", "aimer", "next"}, left
+                if "kind_fine" in left.missing_keys:                           # at first it is taken for another close look
+                    self.net.kind_fine.data.copy_(self.net.kind_close.data)
             self.net.to(device).train()
             self.ema = Policy(config).to(device).requires_grad_(False).eval()
         self.ema.load_state_dict(self.net.state_dict())
@@ -63,7 +65,7 @@ class Learner:
     def learn(self, o, b, amp):
         with self.own_random():
             with amp:
-                m = self.net.losses(o, b["actions"], b["valid"], b["points"], b.get("turn"), b.get("finished"), b.get("ask_for"))
+                m = self.net.losses(o, b["actions"], b["valid"], b["points"], b.get("turn"), b.get("finished"), b.get("ask_for"), b.get("aim"))
             self.opt.zero_grad(set_to_none=True)
             m["loss"].backward()
         torch.nn.utils.clip_grad_norm_(self.net.parameters(), 1.0)

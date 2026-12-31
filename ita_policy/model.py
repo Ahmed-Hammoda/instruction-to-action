@@ -10,12 +10,15 @@ What it gets (all of it is also known on a real robot):
               know if it is on the way down to an object or has just tried to take it.
     close     (option) 80 more points for the middle of the hand camera, twice as large. That camera sees very wide,
               so without this one point covers about 5 cm of the table when the hand is at the object.
+    fine      (option) 80 more for the spot right in front of the finger tips, again twice as large: about 1 cm per point.
 
 What it gives:
     16 actions, about one second of hand movement
     where the wanted object and the destination are, in metres. Only used in training, to teach it to find objects.
     with turn (option): how far the hand still has to turn before the fingers close or open. Also only for learning.
     with finish (option): how sure it is that the task is done.
+    with aim (option): the exact place where the fingers close or open next, for example over one hole of a rack. The points
+    above only say where the rack is. Only for learning.
 
 In training it can also be asked for other objects in the same pictures (losses, ask). Then only the words change, so the
 only way to answer is to connect words and objects.
@@ -49,10 +52,13 @@ class PolicyConfig:
     memory: bool = False
     forget: float = 0.2                  # training: so often the memory is hidden, or the model would only copy itself
     close: bool = False
+    fine: bool = False                   # needs close
     turn: bool = False                   # learn to turn the hand: see heads.miss, and the angle that is still missing
     turn_weight: float = 0.5
     finish: bool = False                 # say when the task is done
     finish_weight: float = 0.1
+    aim: bool = False                    # learn the place where the fingers move next: data.next_point
+    aim_weight: float = 2.0
     ask_weight: float = 1.0              # like find_weight, for the other objects in the picture
     belt: bool = False                   # it is told how fast a belt runs, as a real line does
     apart: bool = False                  # wanted object, task and place come as separate, marked words: see encoders.Reader
@@ -115,10 +121,14 @@ class Policy(nn.Module):
             self.past, self.when = mlp(4 + 3 * 12, D), nn.Parameter(torch.randn(len(BACK), D) * 0.02)
         if c.close:
             self.kind_close = nn.Parameter(torch.randn(D) * 0.02)
+        if c.fine:
+            self.kind_fine = nn.Parameter(torch.randn(D) * 0.02)
         if c.turn:
             self.turner, self.angle = nn.Parameter(torch.randn(1, D) * 0.02), nn.Linear(D, 2)
         if c.finish:
             self.ender, self.over = nn.Parameter(torch.randn(1, D) * 0.02), nn.Linear(D, 1)
+        if c.aim:
+            self.aimer, self.next = nn.Parameter(torch.randn(1, D) * 0.02), nn.Linear(D, 3)
         if c.belt:
             self.runs = mlp(3, D)
         if c.apart:
@@ -129,15 +139,16 @@ class Policy(nn.Module):
     def encode(self, o):
         """with belt: belt (B, 3).
         o: scene, wrist (B, 80, F); scene_ray, wrist_ray (B, 80, 6); words (B, L, 768); keep (B, L); state (B, 10)
-        with memory: past (B, 6, 4), hand position and fingers at BACK; with close: close, close_ray like wrist
+        with memory: past (B, 6, 4), hand position and fingers at BACK; with close: close, close_ray like wrist; the same for fine
         -> memory, keep, the two points found, with turn the missing angle as in `angle_numbers`, with finish how sure it is
-        that the task is done (before the sigmoid)"""
+        that the task is done (before the sigmoid), with aim the place where the fingers move next"""
         B = len(o["state"])
         parts = [self.see(o[c]) + self.ray(waves(o[c + "_ray"], 6)) + self.place + self.kind[i]
                  for i, c in enumerate(("scene", "wrist"))]
         s, hide = o["state"], None
-        if self.c.close:
-            parts.append(self.see(o["close"]) + self.ray(waves(o["close_ray"], 6)) + self.place + self.kind_close)
+        for name in ("close", "fine"):
+            if getattr(self.c, name):
+                parts.append(self.see(o[name]) + self.ray(waves(o[name + "_ray"], 6)) + self.place + getattr(self, "kind_" + name))
         if self.c.memory:
             way = o["past"][..., :3] - s[:, None, :3]                         # seen from where the hand is now
             hide = len(parts) * len(self.place)                               # where these tokens begin
@@ -152,6 +163,9 @@ class Policy(nn.Module):
             parts, n = parts + [self.turner.expand(B, -1, -1)], n + 1
         if self.c.finish:
             parts, n = parts + [self.ender.expand(B, -1, -1)], n + 1
+        end = n - 1
+        if self.c.aim:
+            parts, n = parts + [self.aimer.expand(B, -1, -1)], n + 1
         keep = torch.cat([torch.ones(B, n, dtype=torch.bool, device=s.device), o["keep"]], 1)
         if self.training and hide is not None:
             keep[:, hide:hide + len(BACK)] = torch.rand(B, 1, device=s.device) >= self.c.forget
@@ -160,13 +174,14 @@ class Policy(nn.Module):
             words = words + o["words"][..., TEXT_WIDTH:] @ self.roles
         memory = self.encoder(torch.cat(parts + [words], 1), keep=keep)
         return (memory, keep, self.find(memory[:, at - 2:at]), self.angle(memory[:, at]) if self.c.turn else None,
-                self.over(memory[:, n - 1])[:, 0] if self.c.finish else None)
+                self.over(memory[:, end])[:, 0] if self.c.finish else None, s[:, :3] + self.next(memory[:, n - 1]) if self.c.aim else None)
 
-    def losses(self, o, actions, valid, points, turn=None, finished=None, ask=None):
+    def losses(self, o, actions, valid, points, turn=None, finished=None, ask=None, aim=None):
         """actions (B, H, 7) in [-1, 1]; valid (B, H); points (B, 2, 3), nan when there is no destination;
         turn (B,): the angle that is still missing, in radians; finished (B,): 1 done, 0 not done, -1 unclear;
+        aim (B, 3): where the fingers move next, nan when nobody knows;
         ask: other words, their keep, and the points they mean, for the same pictures"""
-        memory, keep, found, angle, over = self.encode(o)
+        memory, keep, found, angle, over, there = self.encode(o)
         x = (actions - self.a_mean) / self.a_std
         act = self.head.loss(lambda t: self.decoder(t, memory, keep), x, valid.float())
         real = points.isfinite().all(-1)
@@ -179,6 +194,9 @@ class Policy(nn.Module):
             e = nn.functional.binary_cross_entropy_with_logits(over.float(), finished.clamp(min=0), reduction="none")
             loss["over"] = mean_valid(e, (finished >= 0).float())
             loss["loss"] = loss["loss"] + self.c.finish_weight * loss["over"]
+        if self.c.aim and aim is not None:
+            loss["aim"] = mean_valid((there - aim.nan_to_num()).abs().mean(-1), aim.isfinite().all(-1))
+            loss["loss"] = loss["loss"] + self.c.aim_weight * loss["aim"]
         if ask is not None:
             words, keep, points = ask
             found = self.encode(dict(o, words=words, keep=keep))[2]
@@ -190,7 +208,7 @@ class Policy(nn.Module):
     def act(self, o, over: bool = False):
         """-> actions (B, H, 7) in [-1, 1] and the found points (B, 2, 3); with over also how sure it is that the task is
         done (B,), from 0 to 1, or None when it never learned that."""
-        memory, keep, found, _, done = self.encode(o)
+        memory, keep, found, _, done, _ = self.encode(o)
         x = self.head.sample(lambda t: self.decoder(t, memory, keep), len(memory))
         r = (x * self.a_std + self.a_mean).clamp(-1, 1), found
         return (*r, None if done is None else done.float().sigmoid()) if over else r
