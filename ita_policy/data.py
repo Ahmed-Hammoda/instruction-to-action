@@ -85,6 +85,11 @@ def valid_steps(pushed, learn, t, end, horizon):
     return ok
 
 
+def blind_wait(meta) -> bool:
+    """Older demos of feeding the belt wait above the box, where nothing shows when the waiting ends."""
+    return meta.get("case") == "feed" and meta.get("format", 0) < 11
+
+
 def long_waits(action, demo, most: int = 5, belt=None):
     """belt: with a running belt the pictures do change, so waiting for the next part is worth learning.
 
@@ -210,7 +215,8 @@ class Demos(torch.utils.data.Dataset):
             for a, b in m.get("fixes", ()):
                 self.z["fixing"][first + a:first + b] = True
         self._find_objects(objects)
-        self.picture = np.flatnonzero(~long_waits(self.z["action"], self.z["demo"], belt=self.z["belt"]))      # the steps that are used
+        blind = np.array([blind_wait(m) for m in self.metas])[self.z["demo"]]
+        self.picture = np.flatnonzero(~long_waits(self.z["action"], self.z["demo"], belt=np.where(blind[:, None], 0, self.z["belt"])))      # the steps that are used
         for k in (*NUMBERS, "belt", "learn", "pushed", "demo", "finished", "fixing"):
             self.z[k] = self.z[k][self.picture]
         self.z["first"] = np.searchsorted(self.z["demo"], np.arange(demos + 1))

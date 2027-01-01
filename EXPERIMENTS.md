@@ -3104,3 +3104,44 @@ A small reader (3 layers) on the same frozen camera features only says how far t
 - Where points are lost, trained tasks (78.0 %, 120 failures; 88 % needs 55 fewer): rack 15 of 15, kit 13 of 18, button 10 of 18, next to 8 of 66, open the valve 8 of 18, battery 8 of 15, belt 8 of 15, test a part 7 of 10, stack 6 of 18.
 
 **Changes for trial E:** buttons are pressed on and held for a few steps, half of them after a missed press that is repaired (teacher 119 of 120); the older button demos are left out (`--firm`), because they show the early turn. Standing up: other splits of the lean and other free places, teacher 61 to 77 of 120. New mix with more of the weak jobs. All 222 tests pass.
+
+**Result of training E (1 January 2027).** Goes on from model D, 12,000 steps (5.1 h, graphics card partly shared), with the fine look, 5,000 new demos (weights 8 for skills, beside and the new ones), the older short button presses left out. 222 code tests pass, 5,000 + 200 demos without a problem. In the tests the model looks again after 4 of its 16 actions.
+
+Direct tests, same questions: let go within 1 cm when the hand starts 0 / 1 / 2 / 3.5 cm beside the place: D 93 / 65 / 41 / 48 %, **E 99 / 80 / 58 / 71 %**. Beside the place, per job: rack 12 to 31 of 60, battery 37 to 51 of 60, peg 50 to 58 of 72, holder 29 to 33 of 57. Buttons: 28 to **49 of 60**; no button pressed in 24 before, 3 now.
+
+| Same questions | Step 200,000 | D, looks after 4 | E, looks after 4 | E against D |
+|---|---|---|---|---|
+| Trained tasks (545) | 76.0 | 78.0 | **81.5** | +54 -35, p=0.06 |
+| Never trained (102) | 83.3 | 80.4 | 80.4 | chance |
+| Single tasks (598) | 90.6 | 88.8 | 88.0 | chance; against step 200,000 +22 -38, p=0.05 |
+| Jobs and moves (391) | 55.2 | 62.9 | **69.6** | +58 -32, p=0.008 |
+| Small test, all (1,018) | 76.3 | 78.1 | **80.5** | +88 -64, p=0.06; against step 200,000 p=0.001 |
+| Skills, all (1,000) | 37.4 | 63.7 | **69.6** | +120 -61, p<0.001 |
+| Skill and object pairs never in a demo (300) | 42.0 | 83.3 | 85.3 | chance |
+
+- Skills one by one (D to E): press 42 to **66 %**, turn 79 to 85 %, peg 76 to 78 %, insert 59 to 61 %, **stand up 3 to 5 %**. The teacher itself stands up 54 of 100, so this skill alone costs 95 of the 304 failures; without it the skills are at 76.8 %.
+- Jobs: press a button 9 to 18 of 24, open the valve 12 to 18 of 24, moves together 74.0 to 88.5 %. Rack 0 to 3 of 20. Still weak: rack 3/20, feed the belt 4/20 (10 before, p=0.07), sort by the lamp 3/12, test a part 4/15, kit 10/24, battery 9/20.
+- All 6 wrong buttons were questions for the **blue** button (16 of 26 solved; the other colours never pressed a wrong one).
+- SO-101 did not gain (small test 79.7 to 73.2 %, skills 62.7 to 60.0 %, both can be chance); the five big arms all did.
+
+**What still goes wrong with model E (1 January 2027, 138 failed questions driven again and filmed: 90 jobs, 48 skills).**
+
+| Weak spot | What the films and measurements show | Cause |
+|---|---|---|
+| Stand something up (5 of 100) | It takes the lying object from straight above; in most runs the hand leans less than 15 degrees, the teacher about 45 | Only 159 demos of about 129,000 show it. On recorded demos the model leans well once the hand leans (60 to 100 % of the way), but on the first step 0 %: it never begins |
+| Feed the belt (4 of 20) | 13 of 16 runs stand still until the time is over, often with the tube in the hand | The teacher waits above the box, up to 150 steps, for a free place on the belt. The model learned to stand still, and from there the hand camera does not see the belt |
+| Rack, battery | The object is brought to 1 to 2 cm from the hole, let go, taken again, many times; 5 of 17 rack runs end standing still | Not exact enough yet |
+| Sort by the lamp, test a part | After the part lies in a box it cannot be taken out again; the hand tries for the rest of the time | A wrong box is final; wrong colour choice |
+| Kit | Takes a part that was not asked for, or places the same part again and again | Choice of the part, and not knowing that it is done |
+| Open the valve (6 failures) | The lever never moves. In 4 of 6 runs (all big arms) the hand goes up and down at the wrong side of the lever, or stays above that side | In the demos the hand never started on the wrong side |
+
+In some runs the wanted point runs up to 60 cm away from a hand that is held back by something; a limit there is a small repair of the simulator.
+
+**Training F (started on 1 January 2027, approved).** Changes of the teacher; the questions of the tests are the same as before:
+
+- Standing up: in most demos the hand first comes to the lying object straight, as if to take it from above (not learned), and begins to lean there (learned, marked as a correction). In 3 of 10 it first takes the object flat and has to put it back. Teacher with these harder starts: 53 of 80.
+- Feed the belt: it waits above the belt, where the cameras see what comes, not above the box. Teacher 35 of 40 (25 of 30 before). The long waits above the box in the older demos are no longer learned.
+- Valve and lever: in half of the sideways starts the hand is on the wrong side and has to cross over. Teacher 78 of 84.
+- New mix: stand 0.20 (0.06 before), rack 0.12, insert 0.10, kit 0.09, test 0.09, battery 0.08, the rest 0.01 to 0.06.
+- 16,000 demos of jobs and skills, 250 in check rooms, and 4,000 single tasks (new option `--single`).
+- Training: from model E, 24,000 steps, weights 2 for the old demos, 6 for jobs and skills, 4 for the new single tasks, so that about half of the examples are not jobs and skills.

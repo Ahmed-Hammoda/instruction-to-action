@@ -37,7 +37,10 @@ SKILLS = dict(insert=0.24, peg=0.08, press=0.09, turn=0.08, stand=0.03, rack=0.1
 MISTAKES = 0.75
 # --beside: the same skills and jobs, but what has to go exactly into or onto something comes more often, and the hand mostly arrives beside the place.
 # Training D was made with another mix: insert 0.27, peg 0.14, press 0.08, turn 0.06, rack 0.16, battery 0.11, kit 0.07, fit 0.05, button 0.02, stack 0.02, machine 0.01, test 0.01.
-BESIDE = dict(insert=0.16, peg=0.08, press=0.10, stand=0.06, rack=0.13, battery=0.08, kit=0.09, fit=0.03, button=0.06, valve=0.07, feed=0.05, machine=0.03, test=0.06)
+# Training E: insert 0.16, peg 0.08, press 0.10, stand 0.06, rack 0.13, battery 0.08, kit 0.09, fit 0.03, button 0.06, valve 0.07, feed 0.05, machine 0.03, test 0.06.
+BESIDE = dict(insert=0.10, peg=0.04, press=0.06, stand=0.20, rack=0.12, battery=0.08, kit=0.09, fit=0.01, button=0.05, valve=0.05, turn=0.02, feed=0.05, machine=0.02, test=0.09, stack=0.02)
+# --single: only single tasks with all kinds of objects, so that they are not forgotten while the jobs are trained.
+SINGLE = dict(many=0.84, lesson=0.10, turn=0.06)
 MORE = dict(so101=1.1)          # more tries than the other arms, because more of them fail; so all get about as many good demos
 
 
@@ -50,10 +53,10 @@ def recipe(seed, arms):
     return _arm(rng, arms), about
 
 
-def recipe_full(seed, arms):
+def recipe_full(seed, arms, mix=FULL):
     """The same for --full, and where it happens and if all kinds of objects are used."""
     rng = np.random.default_rng([seed // 2, 13])
-    kind, where = str(rng.choice(list(FULL), p=list(FULL.values()))), str(rng.choice(["houses", "places"], p=[0.45, 0.55]))
+    kind, where = str(rng.choice(list(mix), p=list(mix.values()))), str(rng.choice(["houses", "places"], p=[0.45, 0.55]))
     about = dict(case=kind == "case", lesson={"lesson": True, "turn": "turn"}.get(kind, False), above=bool(rng.random() < 0.5), tries=4 if kind == "case" else 2)
     return _arm(rng, arms), about, "places" if kind == "case" else where, kind in ("case", "many")
 
@@ -72,7 +75,7 @@ def _arm(rng, arms):
     return str(rng.choice(arms, p=share / share.sum()))
 
 
-def work(seed, root, push, miss, split, late, lessons=False, arms=(), where="houses", full=False, skill=False, beside=False):
+def work(seed, root, push, miss, split, late, lessons=False, arms=(), where="houses", full=False, skill=False, beside=False, single=False):
     global _env
     if _env is None:
         _env = HouseEnv(EnvConfig(split=split, wide=bool(arms), stand=bool(arms), where=where))
@@ -84,8 +87,8 @@ def work(seed, root, push, miss, split, late, lessons=False, arms=(), where="hou
             _env.use(arm)
             _env.go("places")
             row = make_demo(_env, seed, root, push, case=name, tries=4, mistakes=0.3 if beside else MISTAKES, beside=0.75 if beside else 0.0)
-        elif full:
-            arm, about, where, _env.cfg.many = recipe_full(seed, arms)
+        elif full or single:
+            arm, about, where, _env.cfg.many = recipe_full(seed, arms, SINGLE if single else FULL)
             _env.use(arm)
             _env.go(where)
             row = make_demo(_env, seed, root, push, miss, late, without=HELD_OUT, **about)
@@ -150,7 +153,7 @@ def generate(a, root):
                 pool = ProcessPoolExecutor(a.workers, mp_context=mp.get_context("spawn"), max_tasks_per_child=50)
             while not stop and saved + len(running) < a.demos and len(running) < 2 * a.workers:
                 if seed not in rows:
-                    running[pool.submit(work, seed, str(root), a.push, a.miss, a.split, a.late, a.lessons, a.arms, a.where, a.full, a.skills, a.beside)] = seed
+                    running[pool.submit(work, seed, str(root), a.push, a.miss, a.split, a.late, a.lessons, a.arms, a.where, a.full, a.skills, a.beside, a.single)] = seed
                 seed += 1
             if not running:
                 break
@@ -224,6 +227,7 @@ if __name__ == "__main__":
     p.add_argument("--full", action="store_true", help="with --arms: the mix of recipe_full(), with real cases and all kinds of objects")
     p.add_argument("--skills", action="store_true", help="with --arms: the mix of recipe_skills(), general skills and hard jobs with repaired mistakes")
     p.add_argument("--beside", action="store_true", help="with --arms: the mix BESIDE; the hand mostly arrives beside the hole, button or lever and goes sideways before it goes down")
+    p.add_argument("--single", action="store_true", help="with --arms: like --full, but only single tasks")
     p.add_argument("--where", default="houses", choices=("houses", "places", "all"), help="houses, workplaces (ita_sim/places.py) or all of them")
     p.add_argument("--split", default="train", choices=("train", "val"),
                    help="val: rooms and objects that are never trained, only to check a training")

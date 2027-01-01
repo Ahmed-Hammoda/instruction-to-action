@@ -674,9 +674,10 @@ def test_a_real_case_is_saved_and_replayed(tmp_path, case, arm):
 def test_full_mix_of_the_generator():
     import sys
     sys.path.insert(0, "scripts")
-    from v2_generate import FULL, recipe_full
+    from v2_generate import FULL, SINGLE, recipe_full
     rows = [recipe_full(s, ("franka", "so101")) for s in range(4000)]
     assert abs(np.mean([r[1]["case"] for r in rows]) - FULL["case"]) < 0.03 and rows[0] == rows[1]
+    assert abs(sum(SINGLE.values()) - 1) < 1e-9 and not any(recipe_full(s, ("franka",), SINGLE)[1]["case"] for s in range(500))
     assert all(r[2] == "places" and r[3] for r in rows if r[1]["case"]) and not any(r[1]["case"] and r[1]["lesson"] for r in rows)
 
 
@@ -753,6 +754,44 @@ def test_a_button_is_held_and_a_missed_press_is_repeated(tmp_path):
         missed += not row["fixes"] and not d["learn"].all()
         assert d["learn"][low - 3:].all()
     assert missed
+    env.close()
+
+
+@needs_places
+def test_the_policy_sees_how_a_lean_begins(tmp_path):
+    """With beside the hand comes to the lying object straight (not learned); that it begins to lean there is learned."""
+    from ita_sim.record import folder, load_demo, make_demo
+    env = HouseEnv(EnvConfig(image_size=(96, 128), wide=True, stand=True, many=True, even=True, where="places", arm="ur5e"))
+    seen = 0
+    for seed in range(5600, 5606):
+        row = make_demo(env, seed, tmp_path, 0.0, case="stand", tries=4, beside=1.0)
+        if not row["saved"] or not row["fixes"]:
+            continue
+        d, (a, b) = load_demo(folder(tmp_path, seed), images=False), row["fixes"][0]
+        lean = np.degrees(np.arccos(np.clip(np.abs(d["hand_rot"][:, 2]).max(1), 0, 1)))
+        assert not d["learn"][:a].all() and d["learn"][a:b].all()
+        assert lean[a] < 8 and lean[b - 1] > lean[a] + 10
+        seen += 1
+    assert seen >= 2
+    env.close()
+
+
+@needs_places
+def test_the_arm_waits_above_the_belt_when_it_feeds_it(tmp_path):
+    from ita_sim.record import folder, load_demo, make_demo
+    env = HouseEnv(EnvConfig(image_size=(96, 128), wide=True, stand=True, many=True, even=True, where="places", arm="iiwa"))
+    good = 0
+    for seed in range(5700, 5704):
+        row = make_demo(env, seed, tmp_path, 0.0, case="feed", tries=3, beside=1.0)
+        if not row["saved"]:
+            continue
+        d, t, s = load_demo(folder(tmp_path, seed), images=False), env.task, env.scene
+        still = (np.abs(d["action"][:, :6]) < 1e-6).all(1) & (d["action"][:, 6] > 0)
+        long = [i for i in range(8, len(still)) if still[i - 8:i + 1].all()]          # longer than the fingers need to close
+        y = np.array([(s.spot.base + s.R_base @ d["hand_pos"][i])[1] for i in long])
+        assert (np.abs(y - t.belt["y"]) < 0.08).all()
+        good += 1
+    assert good >= 2
     env.close()
 
 

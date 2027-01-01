@@ -561,6 +561,11 @@ def stand_up(ex, p):
     axis, long = s.rotation(p)[:, 2], p.size[2]
     if long < 1.3 * p.size[:2].min():
         raise ex.stuck("fell over, too short to stand it up")
+    if ex.beside and ex.rng.random() < 0.3:
+        yield from _hold_it_flat(ex, p)
+        axis = s.rotation(p)[:, 2]
+        if s.tilt(p) < 12:
+            return
     n = np.cross(axis, z)
     n /= np.linalg.norm(n)                                                  # turning about n by phi brings it upright; the fingers close along n
     phi = np.radians(s.tilt(p))
@@ -611,6 +616,8 @@ def stand_up(ex, p):
         raise ex.stuck("fell over, the hand cannot lean so far")
     down, up = lean(best, a), lean(best, b)
     high = max([s.z_range(q)[1] for q in s.placed if q is not p] + [grasp[2]]) + 0.04
+    if ex.aside():                                                          # the hand is already there but still straight: the policy has to begin to lean
+        yield from _arrive_straight(ex, grasp, best, a, down, high)
     ex.free = True
     yield from _go(ex, np.array([*grasp[:2], max(high, grasp[2] + 0.10)]), down, False)
     ex.free = False
@@ -638,6 +645,48 @@ def stand_up(ex, p):
     yield from ex._wait(False, 3)
     if s.tilt(p) > 12:
         raise ex.stuck("does not stand")
+
+
+def _arrive_straight(ex, grasp, yaw, a, down, high):
+    """Come to a point above the lying object as if to take it from above (not learned), then lean there (learned). Without this every
+    demo leans on the way, and the policy only learns to go on leaning, never to begin."""
+    s, rng = ex.env.scene, ex.rng
+    straight, off = ex.env.kin.top_down(yaw), rng.uniform(-0.03, 0.03, 2)
+    over = np.array([*(grasp[:2] + off), max(high, grasp[2] + 0.10)])
+    ex.learn = False
+    try:
+        yield from _go(ex, over, straight, False)
+        yield from _go(ex, np.array([*over[:2], grasp[2] + rng.uniform(0.035, 0.14)]), straight, False, 0.8)
+        yield from ex._wait(False, int(rng.integers(0, 4)))
+    finally:
+        ex.learn = True
+    begin = ex.env.steps
+    yield from _go(ex, np.array([*grasp[:2], grasp[2] + 0.10]), down, False, rng.uniform(0.4, 0.8))
+    ex.fixes.append((begin, ex.env.steps))
+
+
+def _hold_it_flat(ex, p):
+    """It took the lying object from straight above, so it cannot be put down upright: put it back and let go. Only the way back is learned."""
+    s, rng, kin = ex.env.scene, ex.rng, ex.env.kin
+    axis = s.rotation(p)[:, 2]
+    yaws = _both(np.arctan2(axis[1], axis[0]) + np.pi / 2)
+    grasp = s.centre(p) + [0, 0, 0.002]
+    yaw = _best_yaw(ex, [grasp + [0, 0, 0.10], grasp], yaws)
+    rot, high = kin.top_down(yaw), max([s.z_range(q)[1] for q in s.placed if q is not p] + [grasp[2]]) + 0.04
+    ex.learn = False
+    try:
+        yield from _go(ex, np.array([*grasp[:2], max(high, grasp[2] + 0.10)]), rot, False)
+        yield from _go(ex, grasp, rot, False, 0.6)
+        yield from ex._wait(True, 6)
+        yield from _go(ex, grasp + [0, 0, rng.uniform(0.03, 0.12)], rot, True, 0.7)
+        yield from ex._wait(True, int(rng.integers(0, 6)))
+    finally:
+        ex.learn = True
+    if not s.touching(p):
+        raise ex.stuck("fell over and slipped")
+    yield from _go(ex, _set_hand(ex) - [0, 0, s.z_range(p)[0] - s.spot.height - 0.002], rot, True, 0.6)
+    yield from ex._wait(False, 6)
+    yield from _go(ex, _set_hand(ex) + [0, 0, 0.09], rot, False, 0.8)
 
 
 def _wrong_place(ex, p, goal_xy, low, rot, high, how):
@@ -895,6 +944,8 @@ class Valve(Case):
         if ex.oops("hover") or ex.aside():                                  # it stands somewhere above the lever and does not go down
             ex.learn = False
             off = np.array([*ex.rng.uniform(-0.05, 0.05, 2), ex.rng.uniform(0.04, 0.09)])
+            if ex.beside and ex.rng.random() < 0.5:                         # on the wrong side of the lever, where pushing moves nothing
+                off[:2] = (point(start, -0.045) - point(start, 0.02))[:2] + 0.4 * off[:2]
             yield from _go(ex, point(start, 0.02) + off, rot, True)
             yield from ex._wait(True, int(ex.rng.integers(0, 12)))
             ex.learn, begin = True, ex.env.steps
@@ -1447,14 +1498,27 @@ class Feed(Line):
                 continue
             self.target = p
             yield from take(ex, p, rise=0.14)
-            for _ in range(150):                                            # a place on the belt with nothing coming
-                x = np.array([s.centre(q)[0] for q in self.row if self.on_belt(q)])
-                if not len(x) or np.abs(x + self.fast * 1.6 - 0.0).min() > 0.085 * k + 0.5 * p.size[:2].max():
-                    break
-                yield from ex._wait(True, 1)
             yaw = _yaw_along(ex, 0.0)
             rot = ex.env.kin.top_down(_best_yaw(ex, [[0, b["y"], b["top"] + 0.10], [0, b["y"], b["top"] + 0.03]], _both(yaw)))
-            yield from put(ex, p, np.array([0.0, b["y"]]), b["top"] + 0.006, rot)
+            # It waits above the belt, where the cameras see what comes. Waiting above the box looked the same for ever, and the policy never went on.
+            now = _set_hand(ex)
+            hang = now[2] - s.z_range(p)[0]
+            high = max([s.z_range(q)[1] for q in self.placed if q is not p and getattr(q, "z", None) is None] + [b["top"]]) + hang + 0.03
+            yield from _go(ex, np.array([*now[:2], max(now[2], high)]), ex.env.ctrl.rot.copy(), True, 0.9)
+            yield from _go(ex, np.array([0.0, b["y"], max(now[2], high)]), rot, True)
+            yield from _go(ex, np.array([0.0, b["y"], b["top"] + hang + 0.08]), rot, True, 0.8)
+            for _ in range(110):                                            # a place on the belt with nothing coming
+                x = np.array([s.centre(q)[0] for q in self.row if self.on_belt(q)])
+                if not len(x) or np.abs(x + self.fast * 0.8).min() > 0.07 * k + 0.5 * p.size[:2].max():
+                    break
+                yield from ex._wait(True, 1)
+            else:
+                raise ex.stuck("no free place on the belt")
+            beside, mistakes, ex.beside, ex.mistakes = ex.beside, ex.mistakes, 0.0, 0       # down at once, the place is free only now
+            try:
+                yield from put(ex, p, np.array([0.0, b["y"]]), b["top"] + 0.006, rot)
+            finally:
+                ex.beside, ex.mistakes = beside, mistakes
         yield from ex._wait(False, 10)
 
 

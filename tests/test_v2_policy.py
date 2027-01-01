@@ -210,6 +210,11 @@ def test_old_short_presses_can_be_left_out():
     assert not short_press(dict(case="press", format=10)) and not short_press(dict(case="rack", format=9)) and not short_press(dict(format=5))
 
 
+def test_waiting_above_the_box_is_not_learned():
+    from ita_policy.data import blind_wait
+    assert blind_wait(dict(case="feed", format=10)) and not blind_wait(dict(case="feed", format=11)) and not blind_wait(dict(case="pack", format=7))
+
+
 def test_questions_about_other_objects(tmp_path):
     """Three demos on tables with apple, egg and plate; one of them has saved the way of all objects."""
     import json
