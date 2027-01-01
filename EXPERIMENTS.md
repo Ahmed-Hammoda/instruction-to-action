@@ -3086,3 +3086,21 @@ Direct test (hand starts beside the hole, 332 runs, same questions). Share let g
 Jobs: battery 6, 6, 11 of 20; pin 16, 21, 22 of 24; close the machine 14, 15, 19 of 20; test a part 2, 1, 6 of 15; rack 0, 0, 0 of 20; button 8, 8, 9 of 24.
 
 Skills test with the same setting: all 1,000 questions 37.4 % (step 200,000), 60.4 (D, 8), **63.7** (D, 4; against D: 69 / 102, p = 0.01). Objects never shown with the skill (300): 42.0, 76.3, **83.3** (11 / 32, p = 0.002); insert 71.3, peg 95.3. Press 42.0 and stand 3.0 do not change. So D with 4 actions is the best version for skills and jobs.
+
+**Before trial E: what the pictures can tell (1 January 2027, 8 minutes, no training of the policy).** On recorded demos model D does only a part of the way back over the place, also on the demos it was trained on: rack 0.39, battery 0.69, holder 0.67, peg 0.78, kit 0.85 (new rooms 0.53, 0.75, 0.63, 0.72, 0.67). So it is not a problem of new rooms.
+
+A small reader (3 layers) on the same frozen camera features only says how far the hand is from the place. 13,500 pictures, hand less than 5 cm beside, tested in check rooms. Median error in cm when the hand is 1.5 to 5 cm beside:
+
+| What it sees | Rack | Battery | Holder | Peg | Kit | Under 0.8 cm (all) |
+|---|---|---|---|---|---|---|
+| Nothing | 2.58 | 2.56 | 2.76 | 2.55 | 2.80 | |
+| A third of the pictures to learn from | 2.09 | 1.11 | 2.11 | 1.41 | 2.28 | 55 % |
+| Fixed camera, hand camera, close look (as now) | 1.03 | 0.66 | 1.61 | 0.81 | 1.63 | 67 % |
+| The same and the fine look | 0.90 | 0.50 | 1.32 | 0.77 | 1.26 | 73 % |
+| Only the fixed camera | 2.57 | 2.58 | 2.80 | 2.59 | 2.70 | 41 % |
+
+- **The hole of the rack can be read from the pictures,** so the idea that the fingers hide it was wrong.
+- **Three times as many corrections halve the error;** the fine look gives about 15 % more, now that the demos show corrections (in training B, without them, it did not help).
+- Where points are lost, trained tasks (78.0 %, 120 failures; 88 % needs 55 fewer): rack 15 of 15, kit 13 of 18, button 10 of 18, next to 8 of 66, open the valve 8 of 18, battery 8 of 15, belt 8 of 15, test a part 7 of 10, stack 6 of 18.
+
+**Changes for trial E:** buttons are pressed on and held for a few steps, half of them after a missed press that is repaired (teacher 119 of 120); the older button demos are left out (`--firm`), because they show the early turn. Standing up: other splits of the lean and other free places, teacher 61 to 77 of 120. New mix with more of the weak jobs. All 222 tests pass.

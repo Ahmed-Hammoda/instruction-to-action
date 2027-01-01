@@ -139,6 +139,12 @@ def old_miss(meta) -> bool:
     return bool(meta.get("miss")) and meta["format"] < 4
 
 
+def short_press(meta) -> bool:
+    """Before format 10 the teacher left a button in the very moment the simulator said it was down. Nobody can see that moment, so
+    the policy learned to turn back after a few steps, often above the button."""
+    return meta.get("case") in ("press", "button") and meta["format"] < 10
+
+
 class Order(torch.utils.data.Sampler):
     """The batches of a whole training, one round after the other, each round shuffled anew.
 
@@ -168,12 +174,13 @@ class Demos(torch.utils.data.Dataset):
     early_turns: the same number for turns far away from the object, where the direction can hardly be seen (None: like turns,
     0: leave them out). The demos of the lesson "turn" show the turn above the object.
     fixes: the few steps in which the hand goes sideways from beside a place to it (meta "fixes") come this many times.
+    firm: leave out the demos in which a button is not held, see short_press.
     repeat: one number per folder, all its examples come so many times.
     objects: file of scripts/v2_objects.py, or "saved" when all demos are new enough to know their objects. With it every example also has a question about the same pictures: another
     sentence of the training demos (`sentences`) that fits what is on the table, and the points it means.
     """
 
-    def __init__(self, folder, part: str = "train", horizon: int = 16, without=(), turns: int = 1, early_turns: int | None = None, objects="", repeat=(), fixes: int = 1):
+    def __init__(self, folder, part: str = "train", horizon: int = 16, without=(), turns: int = 1, early_turns: int | None = None, objects="", repeat=(), fixes: int = 1, firm: bool = False):
         """folder: one packed folder or a list of them."""
         folders = [Path(f) for f in (folder if isinstance(folder, (list, tuple)) else [folder])]
         self.folders, self.horizon, self.files = folders, horizon, None
@@ -210,6 +217,8 @@ class Demos(torch.utils.data.Dataset):
         val = np.array([m["seed"] % 50 == 0 for m in self.metas])
         chosen = np.ones(len(val), bool) if part == "all" else val if part == "val" else ~val
         chosen = chosen & ~np.array([old_miss(m) for m in self.metas])
+        if firm:
+            chosen = chosen & ~np.array([short_press(m) for m in self.metas])
         if without:
             chosen = chosen & ~np.array([tuple(m["words"]) in set(without) for m in self.metas])
         self.demos, self.fixed, self.sentences = np.flatnonzero(chosen), part != "train", {}

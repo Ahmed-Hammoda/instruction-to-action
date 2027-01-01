@@ -204,6 +204,12 @@ def test_the_way_back_over_the_place_comes_more_often(tmp_path):
     assert (count[[9, 10, 13, 14, 20]] == 5).all() and count.sum() == len(d) + 5 * 4
 
 
+def test_old_short_presses_can_be_left_out():
+    from ita_policy.data import short_press
+    assert short_press(dict(case="press", format=9)) and short_press(dict(case="button", format=7))
+    assert not short_press(dict(case="press", format=10)) and not short_press(dict(case="rack", format=9)) and not short_press(dict(format=5))
+
+
 def test_questions_about_other_objects(tmp_path):
     """Three demos on tables with apple, egg and plate; one of them has saved the way of all objects."""
     import json

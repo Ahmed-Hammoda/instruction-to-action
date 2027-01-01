@@ -725,7 +725,7 @@ def test_the_hand_arrives_beside_the_place_and_goes_sideways_first(tmp_path, nam
     env = HouseEnv(EnvConfig(image_size=(96, 128), wide=True, stand=True, many=True, even=True, where="places", arm="franka"))
     for seed in range(5400, 5420):
         row = make_demo(env, seed, tmp_path, 0.0, case=name, tries=2, beside=1.0)
-        if row["saved"]:
+        if row["saved"] and row["fixes"]:
             break
     d = load_demo(folder(tmp_path, seed), images=False)
     assert row["saved"] and row["fixes"] and not row["repaired"] and not check_demo(folder(tmp_path, seed))
@@ -735,6 +735,25 @@ def test_the_hand_arrives_beside_the_place_and_goes_sideways_first(tmp_path, nam
         assert 0.002 < np.linalg.norm(way[:2]) < 0.11 and (name in ("press", "turn") or abs(way[2]) < 0.012)
     ok, far = replay_demo(HouseEnv(EnvConfig(images=False, image_size=(96, 128))), folder(tmp_path, seed))
     assert ok and far < 1e-4
+
+
+@needs_places
+def test_a_button_is_held_and_a_missed_press_is_repeated(tmp_path):
+    from ita_sim.record import folder, load_demo, make_demo
+    env = HouseEnv(EnvConfig(image_size=(96, 128), wide=True, stand=True, many=True, even=True, where="places", arm="ur5e"))
+    missed = 0
+    for seed in range(5500, 5508):
+        row = make_demo(env, seed, tmp_path, 0.0, case="press", tries=2, beside=1.0)
+        if not row["saved"]:
+            continue
+        d = load_demo(folder(tmp_path, seed), images=False)
+        z, act, low = d["hand_pos"][:, 2], d["action"], int(np.argmin(d["hand_pos"][:, 2]))
+        still = np.flatnonzero((np.abs(act[:, :6]) < 1e-6).all(1) & d["learn"].astype(bool))
+        assert sum(z[i] < z[low] + 0.02 for i in still) >= 2                     # it stays down there, and that is learned
+        missed += not row["fixes"] and not d["learn"].all()
+        assert d["learn"][low - 3:].all()
+    assert missed
+    env.close()
 
 
 def test_skill_mix_of_the_generator():

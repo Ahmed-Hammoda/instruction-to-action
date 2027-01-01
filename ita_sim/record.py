@@ -18,13 +18,14 @@ from ita_sim.expert import Expert
 from ita_sim.robot import CONTROL_DT
 from ita_sim.scene import WRIST_CAM
 
-FORMAT = 9                    # 3: learn (False for steps that are wrong on purpose), misses, shorter waits
+FORMAT = 10                   # 3: learn (False for steps that are wrong on purpose), misses, shorter waits
                               # 4: after a miss the fingers stay closed until the hand is up again
                               # 5: some have a lesson, see lessons.py. Later also with the way of all objects
                               # 6: with the name of the arm; new objects, wide (EnvConfig.wide)
                               # 7: all kinds of objects (EnvConfig.many), real cases (cases.py), the speed of the belt, more than one try
                               # 8: general skills (skills.py), mistakes on purpose in jobs, rare colours more often (even)
                               # 9: the hand arrives beside the place and goes sideways first (beside); fixes: the steps in which it does
+                              # 10: with beside a button is pressed on and held for a moment, and some are missed first; other ways to stand things up
 
 
 MOST = 9                      # objects of which the way is saved

@@ -568,12 +568,12 @@ def stand_up(ex, p):
     lean = lambda yaw, a: s.R_base.T @ rotmat(a * n) @ s.R_base @ kin.top_down(yaw)
     first = np.arctan2(n[1], n[0]) - s.spot.yaw
     now, best = _yaw(ex), None
-    for y in sorted((first + k * np.pi for k in range(-3, 4)), key=lambda y: abs(y - now)):
-        if abs(y - now) > np.pi * 0.8:
-            continue
+
+    def reaches(y, way):
+        """Can the arm go through these points (world) with the hand leaning by these angles, one after the other?"""
         q, worst = ex.env.ctrl.q.copy(), 0.0
-        for a, up in ((-phi / 2, 0.10), (-phi / 2, 0.0), (-phi / 2, 0.12), (phi / 2, 0.12), (phi / 2, 0.45 * long)):
-            goal, rot = s.to_base(grasp + up * z), lean(y, a)
+        for a, point in way:
+            goal, rot = s.to_base(point), lean(y, a)
             for _ in range(60):
                 pos, r = kin.fk(q)
                 e, w = goal - pos, rotvec(rot @ r.T)
@@ -582,12 +582,34 @@ def stand_up(ex, p):
                     break
                 q = kin.ik(q, pos + e * min(1, MAX_MOVE / max(np.linalg.norm(e), 1e-9)), rotmat(w * min(1, 0.6 * MAX_TURN / max(np.linalg.norm(w), 1e-9))) @ r)
             worst = max(worst, left)
-        if worst < 0.008:
+            if worst >= 0.008:
+                return False
+        return True
+
+    cells, free = s.spot.cells, s.spot.margin > p.size[:2].max() / 2 + 0.035
+    for q in s.placed:                                                      # free points to stand it on, the nearest first
+        if q is not p:
+            free = free & (np.linalg.norm(cells - s.centre(q)[:2], axis=1) > p.size[:2].max() / 2 + getattr(q, "room", q.radius) + 0.045)
+    r = np.linalg.norm(cells - s.spot.base[:2], axis=1)
+    free = free & (r > ex.env.kind.near) & (r < 0.60)
+    if not free.any():
+        raise ex.stuck("fell over, no room to stand it up")
+    there = cells[free][np.argsort(np.linalg.norm(cells[free] - s.centre(p)[:2], axis=1))]
+    there = there[np.unique(np.r_[0, np.linspace(0, len(there) - 1, 7).astype(int)])]
+    yaws = [y for y in sorted((first + k * np.pi for k in range(-3, 4)), key=lambda y: abs(y - now)) if abs(y - now) <= np.pi * 0.8]
+    parts = [0.5, 0.42, 0.58, 0.34, 0.66]                                   # so much of the way it leans when it takes the object, the rest when it puts it down
+    parts = parts[ex.way % 5:] + parts[:ex.way % 5]
+    for y, part in ((y, part) for part in parts for y in yaws):
+        a, b = -part * phi, (1 - part) * phi
+        if not reaches(y, [(a, grasp + up * z) for up in (0.10, 0.0, 0.12)] + [(b, grasp + 0.12 * z)]):
+            continue
+        xy = next((c for c in there if reaches(y, [(b, np.array([*c, s.spot.height + h])) for h in (0.55 * long + 0.10, 0.55 * long)])), None)
+        if xy is not None:
             best = y
             break
     if best is None:
         raise ex.stuck("fell over, the hand cannot lean so far")
-    down, up = lean(best, -phi / 2), lean(best, phi / 2)
+    down, up = lean(best, a), lean(best, b)
     high = max([s.z_range(q)[1] for q in s.placed if q is not p] + [grasp[2]]) + 0.04
     ex.free = True
     yield from _go(ex, np.array([*grasp[:2], max(high, grasp[2] + 0.10)]), down, False)
@@ -597,15 +619,6 @@ def stand_up(ex, p):
     yield from _go(ex, grasp + [0, 0, 0.12], down, True, 0.7)
     if not s.touching(p):
         raise ex.stuck("fell over and slipped")
-    cells, free = s.spot.cells, s.spot.margin > p.size[:2].max() / 2 + 0.035
-    for q in s.placed:                                                      # a free point close by
-        if q is not p:
-            free = free & (np.linalg.norm(cells - s.centre(q)[:2], axis=1) > p.size[:2].max() / 2 + getattr(q, "room", q.radius) + 0.045)
-    r = np.linalg.norm(cells - s.spot.base[:2], axis=1)
-    free = free & (r > ex.env.kind.near) & (r < 0.60)
-    if not free.any():
-        raise ex.stuck("fell over, no room to stand it up")
-    xy = cells[free][np.argmin(np.linalg.norm(cells[free] - s.centre(p)[:2], axis=1))]
     yield from _go(ex, _set_hand(ex), up, True, 0.7)
     now = _set_hand(ex)
     over = max([s.z_range(q)[1] for q in s.placed if q is not p] + [s.spot.height]) + now[2] - s.z_range(p)[0] + 0.02
@@ -741,7 +754,17 @@ def press(ex, top, down):
     tips = _any(ex)
     yaw = _best_yaw(ex, [top + _tip(ex, tips[0]) + [0, 0, 0.09], top + _tip(ex, tips[0])], tips)
     rot, top = ex.env.kin.top_down(yaw), top + _tip(ex, yaw)
-    if ex.oops("hover") or ex.aside():                                      # it stands somewhere above and does not go down
+    if ex.beside and ex.rng.random() < 0.5 * ex.beside:                     # down, but not far enough, and up again; the button does not light up, so once more
+        ex.learn = False
+        a, far = ex.rng.uniform(-np.pi, np.pi), ex.rng.uniform(0.0, 0.03)
+        over = top + [far * np.cos(a), far * np.sin(a), 0.0]
+        yield from _go(ex, over + [0, 0, 0.09], rot, True)
+        for _ in range(int(ex.rng.integers(1, 3))):
+            yield from _go(ex, over + [0, 0, ex.rng.uniform(0.012, 0.05)], rot, True, 0.7)
+            yield from _go(ex, over + [0, 0, ex.rng.uniform(0.06, 0.13)], rot, True, 0.8)
+        ex.learn = True
+        yield from _go(ex, top + [0, 0, 0.03], rot, True, 0.6)
+    elif ex.oops("hover") or ex.aside():                                      # it stands somewhere above and does not go down
         ex.learn = False
         a, far, high = ex.rng.uniform(-np.pi, np.pi), ex.rng.uniform(0.0, 0.045), ex.rng.uniform(0.012, 0.07)
         yield from _go(ex, top + [far * np.cos(a), far * np.sin(a), 0.09], rot, True)
@@ -760,6 +783,12 @@ def press(ex, top, down):
         yield _to(ex, np.array([*top[:2], max(now[2] - 0.008, top[2] - 0.03)]), rot, True, 0.5)
     else:
         raise ex.stuck("the button does not go down")
+    if ex.beside:                                                           # the robot cannot feel when it is down: press on, and stay there for a moment
+        now = _set_hand(ex)
+        for _ in range(3):
+            yield _to(ex, np.array([*top[:2], max(now[2] - 0.008, top[2] - 0.03)]), rot, True, 0.5)
+            now = _set_hand(ex)
+        yield from ex._wait(True, 3)
     yield from _go(ex, top + [0, 0, 0.09], rot, True, 0.8)
 
 

@@ -36,7 +36,8 @@ FULL = dict(case=0.40, many=0.50, lesson=0.06, turn=0.04)
 SKILLS = dict(insert=0.24, peg=0.08, press=0.09, turn=0.08, stand=0.03, rack=0.11, battery=0.08, kit=0.08, button=0.05, fit=0.05, valve=0.05, stack=0.06)
 MISTAKES = 0.75
 # --beside: the same skills and jobs, but what has to go exactly into or onto something comes more often, and the hand mostly arrives beside the place.
-BESIDE = dict(insert=0.27, peg=0.14, press=0.08, turn=0.06, rack=0.16, battery=0.11, kit=0.07, fit=0.05, button=0.02, stack=0.02, machine=0.01, test=0.01)
+# Training D was made with another mix: insert 0.27, peg 0.14, press 0.08, turn 0.06, rack 0.16, battery 0.11, kit 0.07, fit 0.05, button 0.02, stack 0.02, machine 0.01, test 0.01.
+BESIDE = dict(insert=0.16, peg=0.08, press=0.10, stand=0.06, rack=0.13, battery=0.08, kit=0.09, fit=0.03, button=0.06, valve=0.07, feed=0.05, machine=0.03, test=0.06)
 MORE = dict(so101=1.1)          # more tries than the other arms, because more of them fail; so all get about as many good demos
 
 

@@ -120,6 +120,7 @@ def main():
     p.add_argument("--turns", type=int, default=1, help="how often examples with a turn of the hand come in every round")
     p.add_argument("--early-turns", type=int, default=None, help="the same for turns far away from the object; 0 leaves them out")
     p.add_argument("--fixes", type=int, default=1, help="how often the steps come in which the hand goes sideways from beside a place to it")
+    p.add_argument("--firm", action="store_true", help="leave out older demos in which a button is not held")
     p.add_argument("--repeat", type=int, nargs="*", default=[], help="one number per --data folder: so often its examples come in every round")
     p.add_argument("--objects", default="", help="file of v2_objects.py, or saved: also ask for the other objects in every picture")
     p.add_argument("--loose-camera", action="store_true", help="the place of the fixed camera is given a little wrong, as on a real table")
@@ -133,7 +134,7 @@ def main():
     if a.gpu_gb and dev == "cuda":
         torch.cuda.set_per_process_memory_fraction(min(1.0, a.gpu_gb * 2**30 / torch.cuda.get_device_properties(0).total_memory))
     out, data, without = Path(a.out).expanduser(), [Path(d).expanduser() for d in a.data], HELD_OUT if a.leave_out else ()
-    rule = dict(without=without, early_turns=a.early_turns, objects=a.objects)
+    rule = dict(firm=a.firm, without=without, early_turns=a.early_turns, objects=a.objects)
     train, val = Demos(data, a.part, turns=a.turns, repeat=a.repeat, fixes=a.fixes, **rule), Demos(data, "val", **rule)
     new = Demos([Path(d).expanduser() for d in a.check_data], "all", **rule) if a.check_data else None
     if a.objects:
